@@ -1,0 +1,249 @@
+# Roadmap — Experience-Distilling Agent
+
+Living plan. Updated as phases land.
+
+**Goal.** Give an agent a *skill library that grows from its own successes*. As it
+solves tasks, it abstracts what worked into **named, parameterized, verified**
+skills written to disk, then retrieves and composes them on later tasks. Measure
+whether **success rate rises** and **steps-to-completion falls** as the library
+grows across 50 sequential tasks.
+
+The question is not "does carrying something forward help." Of course it does —
+retrieving *any* relevant past text into the context helps. The interesting
+question is narrower and much easier to get wrong:
+
+> **Does *abstraction* buy anything over *raw recall* at the same token budget —
+> and is the curve evidence of a better library, or just of an easier task
+> order?**
+
+Almost every published skill-library result is reported as a rising curve over a
+sequential task stream. That curve is not, on its own, evidence of learning. It
+confounds at least four things, and this project's design is mostly about
+separating them.
+
+## Decisions locked in
+
+| Decision | Choice | Why |
+| --- | --- | --- |
+| Compute | Slurm `gpu` partition, `nedc_012` — 4× A40 48GB, idle, no walltime limit | Same cluster as the sibling world-model and TTC projects |
+| Backend | Mock-first (deterministic, offline) with a real `hf` backend behind one interface; `anthropic` stubbed for when a key exists | No API key on this host, and tests/CI must run with no GPU and no network |
+| Policy model | `Qwen2.5-Coder-7B-Instruct` — already in the local HF cache | Skills are code; a code model is the honest choice. 0.5B/1.5B cached as cheap ablation rungs |
+| Retrieval | `all-MiniLM-L6-v2` embeddings over skill descriptions — already cached | Standard, cheap, and offline. A lexical BM25 retriever is the ablation floor |
+| Skill form | Python function + docstring + captured unit tests, one file per skill | Makes "parameterized" native to a signature, verification exact, and composition mechanically measurable via the AST call-graph |
+| Environment | **Custom instrument rig** (`rig`), not a stock coding benchmark | Headroom has to be *built in*. See "Why not a stock benchmark" below |
+| Accounting | Every LLM call and token charged to one shared `CallLedger` | An agent that self-reports its own cost can flatter itself |
+| Determinism | Rig fully deterministic; seeds fixed per task | Otherwise "the skill was wrong" is indistinguishable from "the rig rolled differently" |
+
+## The four contracts
+
+A skill-library result is only as honest as its isolation, its accounting, and
+its measurement protocol. All four are enforced in code, not by convention.
+
+### 1. The frozen-probe contract — the headline curve is never the task stream
+
+Improvement is **never** read off the sequential stream of 50 tasks. It is
+measured on a **fixed probe set**, held out and identical at every checkpoint
+(after tasks 0, 10, 20, 30, 40, 50), with the library **frozen** and **no
+writes** permitted during probing.
+
+This is the single most important decision in the project. Reading the curve off
+the stream itself confounds library growth with task order: if tasks 40–50
+happen to be easier, or happen to resemble each other, the curve rises for
+reasons that have nothing to do with learning. The same probe set at every
+checkpoint makes the x-axis "how much experience" and holds everything else
+still.
+
+The stream is additionally run under **N=5 shuffled orderings** with different
+seeds, and the headline number is the mean across orderings with a paired
+bootstrap CI. A result that survives only one ordering is not a result.
+
+### 2. The matched-budget contract — abstraction must beat recall at equal tokens
+
+The `skills` agent gets retrieved skill source in its context. If the baseline
+gets nothing, the comparison partly measures "more relevant text in the prompt,"
+which is not the claim.
+
+So the primary control is **`recall`**: the same agent, retrieving **raw past
+successful trajectories** instead of abstracted skills, truncated to the *same
+measured token budget* the skill agent actually spent. Any gap between `skills`
+and `recall` is attributable to abstraction. Any gap between `recall` and
+`no-memory` is attributable to memory alone.
+
+If `skills` cannot beat `recall` at matched tokens, then the abstraction step is
+decoration, and that is the result.
+
+### 3. The verification contract — nothing enters the library unverified
+
+A candidate skill is admitted only if it (a) parses, (b) imports cleanly in a
+sandbox, (c) passes the unit tests captured from the task instance that produced
+it, and (d) still passes them when re-run against a *fresh* rig seed. Condition
+(d) is what separates a skill from a memorized constant.
+
+Skills are stored to disk as real files and imported as real modules. There is
+no in-memory shortcut, because the disk round-trip is where a lot of plausible
+designs quietly break.
+
+### 4. The isolation contract — the agent may not read the rig's hidden rules
+
+The rig's hidden state machine and the task graders live in modules the sandbox
+cannot import. The agent sees only: the terse public API docstrings, whatever
+its own code prints, and pass/fail plus a diagnostic line from the grader. An
+agent that can read the answer key is not learning from experience.
+
+## Why not a stock benchmark
+
+HumanEval, MBPP, SWE-bench and friends were considered and rejected for v1:
+
+- **A library can only pay where rediscovery is expensive.** If a 7B code model
+  already solves a task zero-shot, there is nothing for a skill to save, and the
+  curve is flat by construction. Stock Python benchmarks are largely in that
+  regime — which is the `easy`-tier problem: an experiment that cannot fail.
+- **The reusable structure must be genuinely unknown to the model.** If the
+  subroutines are `is_prime` or `parse_csv`, the model already has them from
+  pretraining and the library is a slower way to reach the same answer. The
+  procedures that matter have to *contradict or exceed the model's prior*.
+- **Tasks must share sub-procedure structure without being identical.** Stock
+  benchmarks are deliberately i.i.d. and independent, which is exactly the
+  regime where no library can help. Reuse has to be possible but not trivial.
+
+## The environment: `rig`
+
+A deterministic simulation of a multi-channel signal-acquisition instrument,
+driven through a small Python API. The agent writes code, runs it in a sandbox,
+sees stdout and tracebacks, and iterates.
+
+The public API is documented the way real instrument APIs actually are: terse,
+accurate as far as it goes, and **silent about the rules that bite**. Five
+hidden behaviours do the work:
+
+| # | Hidden rule | Failure mode | Why it is here |
+| --- | --- | --- | --- |
+| 1 | `sample()` before `arm()` raises | Loud | A gentle on-ramp; found in one step |
+| 2 | `set_gain()` silently invalidates the armed state | Loud, but only later | Punishes copy-paste ordering |
+| 3 | After a gain change, samples are **stale** until `settle()` — and stale data is plausible, not obviously broken | **Silent** | The load-bearing rule. Cannot be guessed, cannot be seen in the output, only inferred from a wrong final answer |
+| 4 | `sample()` returns raw ADC counts; physical units need `counts * cal_const(ch) / gain` | Silent | Forces a multi-call procedure, which is what makes a skill worth storing |
+| 5 | `cal_const` drifts as the rig self-heats under sustained sampling, so it must be re-fetched | Silent, intermittent | Rewards the *robust* version of a skill over the version that happened to pass once |
+
+Rules 3–5 are the reason this environment has headroom: they are invisible in
+any single successful run and must be paid for in failed attempts. Once paid
+for, they collapse into a ~12-line function:
+
+```python
+def read_calibrated(ch, gain, n):
+    """Read n samples from ch in microvolts at the given gain."""
+    rig.set_gain(ch, gain)
+    rig.settle()          # rule 3 — without this the data is silently stale
+    rig.arm()             # rule 2 — set_gain invalidated the arm
+    raw = rig.sample(ch, n)
+    k = rig.cal_const(ch) # rule 5 — after sampling, not before
+    return [c * k / gain for c in raw]   # rule 4
+```
+
+That function encodes four discovered rules. Storing it once and reusing it with
+**new arguments** is precisely the effect this project is trying to measure.
+
+### Difficulty tiers
+
+Tiers exist so the benchmark can show where a library *doesn't* pay, which is as
+much a result as where it does.
+
+| Tier | Composition depth | Hidden rules active | Expectation |
+| --- | --- | --- | --- |
+| `easy` | 1 skill | 1–2 | Library should **not** help much. A win here is measuring something other than reuse |
+| `medium` | 2–3 skills | 1–4 | Library should help via reuse with new arguments |
+| `hard` | 3–5 skills, novel combinations | all 5 | Library should help most; `no-memory` should keep re-paying discovery cost |
+
+## The arms
+
+| Arm | What it does | What it isolates |
+| --- | --- | --- |
+| `no-memory` | Fresh agent every task. Nothing carried forward | The floor |
+| `recall` | Retrieves raw past successful trajectories, truncated to the skill agent's measured token budget | **Memory without abstraction** — the primary control |
+| `skills` | The full system: abstract → verify → store → retrieve → compose | The headline |
+| `skills-no-curation` | Admits every candidate, never deprecates or dedupes | Whether curation matters, or the library survives its own bloat |
+| `oracle-skills` | A hand-written ideal library, available from task 0 | **The ceiling.** Separates "our library learning is weak" from "libraries don't help here" — two failures that look identical in a flat curve |
+
+`oracle-skills` is excluded from headline numbers; it exists to make a null
+result interpretable.
+
+## What gets measured
+
+Success rate and steps are the headline, but neither can distinguish a growing
+library from a memorizing one. The full set:
+
+| Metric | Why it is here |
+| --- | --- |
+| **Success rate** (on frozen probes) | The headline. Graded by exact assertion, not an LLM judge |
+| **Steps-to-completion** | The headline. Agent turns (write → execute → observe) on successes only, always reported with the success rate attached |
+| **LLM calls / tokens per task** | What the win costs. Without it no comparison is honest |
+| **Skill reuse rate** | Fraction of solutions that call a stored skill. Near zero means the library is write-only — a common and rarely-reported failure |
+| **Argument diversity per skill** | Distinct argument tuples a skill is invoked with. **The memorization test**: a skill only ever called with the arguments it was learned from is a cached answer, not an abstraction |
+| **Composition depth** | AST call-graph depth among stored skills. Measures whether skills build on skills or stay flat |
+| **Held-out combination success** | Tasks needing skill pairs never co-occurring in training. The real generalization test |
+| **Library size vs. utility** | Skills stored, retrieved, and *actually called*. Detects bloat |
+| **Negative transfer rate** | Tasks failed *with* retrieval that the same model passes *without*. The cost nobody reports |
+| **Retrieval precision@k** | Was the right skill even retrieved? Separates a retrieval failure from a reasoning failure |
+
+## Evaluation protocol
+
+Tasks are procedurally generated from seeds and split four ways with no overlap.
+Seed ranges are fixed in code so the split cannot drift.
+
+- **stream** — the 50 sequential tasks the library is built from, under 5 orderings.
+- **probe** — frozen, identical at every checkpoint. The headline curve.
+- **heldout-combo** — skill combinations never co-occurring in `stream`. Read once.
+- **dev** — prompt and format development. Never reported.
+
+## Phases
+
+- [ ] **Phase 0 — Scaffold, rig & falsification probe.** Repo, this roadmap, the
+      `rig` simulation, the task generator, exact graders. Then the probe that
+      can kill the project: measure `no-memory` success on the task suite. If
+      Qwen2.5-Coder-7B already solves it zero-shot there is no headroom, and the
+      tiers get retuned before anything else is built. *In progress.*
+- [ ] **Phase 1 — Core runtime.** Sandboxed executor, `LLMBackend`
+      (`mock` / `hf` / `anthropic`), `CallLedger`, the task loop, and JSONL
+      trajectory logging with full code/stdout/verdict records.
+- [ ] **Phase 2 — Baselines.** `no-memory` as the floor and `recall` as the
+      matched-budget control. This is the line every later number is measured
+      against, and it is built *before* the library so the comparison cannot be
+      retrofitted.
+- [ ] **Phase 3 — The library.** Abstraction (trajectory → named parameterized
+      function), verification, on-disk schema, embedding retrieval, and
+      composition. Plus `oracle-skills` for the ceiling.
+- [ ] **Phase 4 — Curation.** Dedup by behaviour, deprecation on repeated
+      failure, per-skill utility statistics, and bounded library growth.
+- [ ] **Phase 5 — The experiment.** 50 sequential tasks × 5 orderings × all
+      arms, with frozen probes at every checkpoint.
+- [ ] **Phase 6 — Analysis.** Learning curves, paired bootstrap CIs, per-tier
+      breakdown, held-out combination generalization, and the memorization
+      audit.
+- [ ] **Phase 7 — LoRA distillation (stretch).** Distill successful
+      trajectories into a LoRA adapter and compare *weights* against *retrieval*
+      at matched task exposure. The honest framing: same experience, two
+      storage media. Includes the comparison everyone skips — adapter **plus**
+      library, to see whether they are additive or redundant.
+- [ ] **Phase 8 — Report.** Markdown + self-contained HTML + JSON, with findings
+      *derived from* the numbers.
+
+## Known limitations
+
+*(Written from results, not hopes. Populated as phases land.)*
+
+## Layout
+
+```
+src/eda/
+  envs/         rig.py (public API), hidden.py (state machine — sandbox cannot import),
+                tasks.py (generator), graders.py (exact assertions)
+  backends/     base.py, mock.py, hf.py, anthropic_backend.py
+  library/      skill.py (schema), store.py (disk I/O), abstract.py (trajectory → skill),
+                verify.py (admission tests), retrieve.py (embeddings), curate.py
+  agents/       base.py, no_memory.py, recall.py, skills.py
+  sandbox.py    Subprocess executor with import allow-list and timeouts
+  ledger.py     CallLedger — the single source of truth for compute spent
+  runner.py     Task loop, checkpointing, frozen-probe evaluation, resume
+  analysis.py   Curves, bootstrap CIs, memorization audit
+  report.py     Markdown + HTML + JSON
+  cli.py        probe | play | run | sweep | report
+```
