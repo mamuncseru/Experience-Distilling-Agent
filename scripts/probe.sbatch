@@ -36,7 +36,9 @@ echo "node=$(hostname)  job=${SLURM_JOB_ID:-none}  $(date)"
 python3 -c "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available(),
       torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
 
-python3 -m eda.cli probe \
+# -u so per-task progress reaches the log live; without it stdout is
+# block-buffered to the file and the run looks hung for its whole duration.
+python3 -u -m eda.cli probe \
     --backend hf \
     --model Qwen/Qwen2.5-Coder-7B-Instruct \
     --split "${SPLIT:-dev}" \

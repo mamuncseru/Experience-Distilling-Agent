@@ -182,3 +182,31 @@ def test_summary_averages_steps_over_successes_only(task):
     s = runner.summarize([R(True, 2), R(True, 4), R(False, 6)])["overall"]
     assert s["success_rate"] == pytest.approx(2 / 3, abs=1e-4)
     assert s["mean_steps_on_success"] == 3.0
+
+
+# ------------------------------------------------- feedback matches failure
+
+def test_error_feedback_does_not_blame_the_physics():
+    """A NameError must not be reported as 'the value is wrong'. Observed
+    sending the model to debug its instrument procedure for six straight
+    attempts on a task the easy tier makes trivial."""
+    from eda.agents import prompts
+
+    crashed = prompts.observation("error:\nNameError: name 'rms' is not defined",
+                                  "the code did not produce a value", False, 3,
+                                  produced_value=False)
+    assert "did not return a value" in crashed
+    assert "the value is wrong" not in crashed
+    assert "specifications to implement" in crashed
+
+    wrong = prompts.observation("solve() returned 1.0", "incorrect value", False, 3,
+                                produced_value=True)
+    assert "the code ran but the value is wrong" in wrong.lower()
+    assert "100.0 uV RMS" in wrong
+
+
+def test_dsp_spec_says_the_definitions_are_not_functions():
+    """The spec read as an API listing, so the model called peak_to_peak(x)."""
+    from eda.envs.graders import DSP_SPEC
+
+    assert "NOT" in DSP_SPEC and "NameError" in DSP_SPEC

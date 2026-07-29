@@ -61,14 +61,31 @@ def build_messages(task, history, max_steps: int, memory_block: str | None = Non
 
 
 def observation(exec_feedback: str, verdict_note: str, solved: bool,
-                attempts_left: int) -> str:
+                attempts_left: int, produced_value: bool = True) -> str:
+    """Build the reply the model sees after an attempt.
+
+    The hint must match the failure. Telling a model whose code raised
+    NameError that "the value is wrong" sends it to debug its physics when the
+    fault is in its Python -- observed doing exactly that for six straight
+    attempts on a task the easy tier makes trivial.
+    """
     lines = [exec_feedback, f"verdict: {'CORRECT' if solved else verdict_note}"]
-    if not solved:
+    if solved:
+        return "\n".join(lines)
+
+    if not produced_value:
         lines.append(
-            f"{attempts_left} attempt(s) left. The value is wrong, so a "
-            f"step in your procedure is wrong. Channel 0 carries a known "
-            f"100.0 uV RMS 10 Hz tone -- checking your procedure against it "
-            f"will tell you whether the fault is in how you read the "
+            f"{attempts_left} attempt(s) left. Your code did not return a "
+            f"value -- fix the error above. Remember that the quantity "
+            f"definitions are specifications to implement, not functions that "
+            f"already exist."
+        )
+    else:
+        lines.append(
+            f"{attempts_left} attempt(s) left. The code ran but the value is "
+            f"wrong, so a step in your procedure is wrong. Channel 0 carries a "
+            f"known 100.0 uV RMS 10 Hz tone -- checking your procedure against "
+            f"it will tell you whether the fault is in how you read the "
             f"instrument or in what you computed afterwards."
         )
     return "\n".join(lines)

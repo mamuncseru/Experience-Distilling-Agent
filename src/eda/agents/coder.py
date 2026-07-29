@@ -101,7 +101,7 @@ class CoderAgent:
                 step=step, code=code,
                 observation=prompts.observation(
                     run.feedback(), verdict.note, solved,
-                    self.max_steps - step - 1,
+                    self.max_steps - step - 1, produced_value=run.ok,
                 ),
                 solved=solved, rig_calls=run.rig_calls, exec_wall_s=run.wall_s,
                 error=run.error if not run.ok else None,

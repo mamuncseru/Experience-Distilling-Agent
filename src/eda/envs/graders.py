@@ -27,8 +27,13 @@ from .signal_model import DEFAULT_RTOL, RigSpec, true_signal_uv
 #: and the reference implementations in one file is what stops them drifting
 #: apart -- a divergence that would look exactly like agent failure.
 DSP_SPEC = """\
-Quantities are defined as follows. x is the signal in microvolts, n its length,
-and fs the sample rate in Hz. Use these definitions exactly.
+DEFINITIONS -- these are specifications you must implement yourself, NOT
+functions that exist. There is no `rms`, `detrend` or `band_power` in scope;
+calling one is a NameError. Write the arithmetic inline or define your own
+helpers.
+
+x is the signal in microvolts, n its length, and fs the sample rate in Hz
+(512.0). Follow these definitions exactly.
 
   rms(x)              sqrt(mean(x**2))
   peak_to_peak(x)     max(x) - min(x)
