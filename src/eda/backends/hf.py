@@ -13,6 +13,24 @@ from .base import Completion, Message
 DEFAULT_MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
 
 
+def resolve_local(model_id: str) -> str:
+    """Map a repo id to its cached snapshot directory, or pass a path through.
+
+    transformers 4.57 probes the hub during tokenizer construction even when
+    every file is already cached, and `HF_HUB_OFFLINE=1` turns that probe into
+    a hard `OfflineModeIsEnabled` rather than a graceful fallback. Handing
+    `from_pretrained` a real directory short-circuits the probe, so the compute
+    node never needs the network.
+    """
+    import os
+
+    if os.path.isdir(model_id):
+        return model_id
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(model_id, local_files_only=True)
+
+
 class HFBackend:
     def __init__(
         self,
@@ -28,9 +46,10 @@ class HFBackend:
         self.max_input_tokens = max_input_tokens
         self._torch = torch
 
-        self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+        path = resolve_local(model_id)
+        self.tokenizer = AutoTokenizer.from_pretrained(path)
         self.model = AutoModelForCausalLM.from_pretrained(
-            model_id,
+            path,
             dtype=getattr(torch, dtype),
             device_map=device_map,
         )

@@ -64,7 +64,10 @@ SPLIT_SEED_BASE = {"dev": 0, "stream": 1000, "probe": 2000, "heldout_combo": 300
 
 #: (tier, count) makeup of each split.
 SPLIT_LAYOUT = {
-    "dev":           (("easy", 4), ("medium", 8), ("hard", 8)),
+    # `dev` is never reported, so it is sized for a usable headroom estimate in
+    # the Phase 0 falsification probe. Running that probe on `probe` would burn
+    # the frozen split's first read before the experiment even starts.
+    "dev":           (("easy", 8), ("medium", 16), ("hard", 16)),
     "stream":        (("easy", 10), ("medium", 20), ("hard", 20)),
     "probe":         (("easy", 6), ("medium", 12), ("hard", 12)),
     "heldout_combo": (("hard", 24),),

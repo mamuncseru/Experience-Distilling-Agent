@@ -196,14 +196,17 @@ Seed ranges are fixed in code so the split cannot drift.
 
 ## Phases
 
-- [ ] **Phase 0 — Scaffold, rig & falsification probe.** Repo, this roadmap, the
-      `rig` simulation, the task generator, exact graders. Then the probe that
-      can kill the project: measure `no-memory` success on the task suite. If
-      Qwen2.5-Coder-7B already solves it zero-shot there is no headroom, and the
-      tiers get retuned before anything else is built. *In progress.*
-- [ ] **Phase 1 — Core runtime.** Sandboxed executor, `LLMBackend`
+- [x] **Phase 0 — Scaffold, rig & task suite.** Repo, this roadmap, the `rig`
+      simulation, the task generator, exact graders. **Done**, with three
+      near-misses caught and fixed; see "What Phase 0 changed" below.
+- [ ] **Phase 0f — Falsification probe.** The measurement that can kill the
+      project: `no-memory` Qwen2.5-Coder-7B on the `dev` split. If it already
+      solves the hard tier there is no headroom and the tiers get retuned before
+      anything else is built. Run on `dev`, not `probe`, so the frozen split's
+      first read is not burned before the experiment starts. *In progress.*
+- [x] **Phase 1 — Core runtime.** Sandboxed executor, `LLMBackend`
       (`mock` / `hf` / `anthropic`), `CallLedger`, the task loop, and JSONL
-      trajectory logging with full code/stdout/verdict records.
+      trajectory logging with full code/stdout/verdict records. **Done.**
 - [ ] **Phase 2 — Baselines.** `no-memory` as the floor and `recall` as the
       matched-budget control. This is the line every later number is measured
       against, and it is built *before* the library so the comparison cannot be
@@ -226,9 +229,59 @@ Seed ranges are fixed in code so the split cannot drift.
 - [ ] **Phase 8 — Report.** Markdown + self-contained HTML + JSON, with findings
       *derived from* the numbers.
 
+## What Phase 0 changed
+
+Three defects were found while building the suite. Each would have inflated the
+headline number, and none was visible by inspection — all three were caught by
+*executing* deliberately wrong agents against the tasks and checking they
+failed.
+
+1. **Scale-invariant families.** `dominant_freq`, and a ratio of two bands on
+   the *same* channel, cancel the calibration constant and the gain. An agent
+   that never discovers rules 3–5 passes them anyway. They look like hard tasks
+   and grade like free ones. Both dropped.
+2. **Gain 1 is the power-up state**, so `set_gain(ch, 1)` never slews the PGA
+   and rule 3 silently does not fire. Medium and hard now exclude gain 1.
+3. **Thermal error cancels in a quotient.** With both channels read at the same
+   length, rule 5's error is identical in numerator and denominator. Measured:
+   **39% of hard tasks passed with rule 5 wrong.** Ratio families now draw
+   independent lengths per channel.
+
+Generation now enforces two properties per task by execution rather than by
+argument: **solvable** (the canonical procedure passes) and **discriminative**
+(an agent skipping any rule active at that tier fails). Across all 124 tasks:
+
+| Reader | easy | medium | hard |
+| --- | --- | --- | --- |
+| correct | 100% | 100% | 100% |
+| skips rule 3 (no `settle`) | 100% | 0% | 0% |
+| skips rule 4 (counts as µV) | 100% | 0% | 0% |
+| skips rule 5 (early `cal_const`) | 100% | 100% | 0% |
+
+The `easy` row is the control, not a defect: that tier disables rules 3–5, so a
+large library gain there would be measuring something other than rule discovery.
+The rule-5 row is 100% at medium because rule 5 is inactive at that tier.
+
 ## Known limitations
 
 *(Written from results, not hopes. Populated as phases land.)*
+
+- **The calibration tone is a design compromise.** The grader returns pass/fail
+  with no numeric error, because any error magnitude lets an agent rescale its
+  answer until it lands inside tolerance — passing without fixing the bug, which
+  is precisely the behaviour the experiment exists to detect. The cost is that
+  rules 3–5 would be nearly undebuggable, so channel 0 carries a documented
+  100.0 µV RMS tone as a legitimate self-check. This makes the environment
+  meaningfully easier for an agent that thinks to use it. It does not trivialise
+  it: rule 5 is length-dependent, so validating against the tone at n=64 gives a
+  clean pass and still fails a task at n=1024.
+- **The sandbox is a research boundary, not a security one.** It blocks import
+  of this project's modules and caps CPU, memory and wall time, which is enough
+  to stop an honest mistake or a runaway loop from wedging a 50-task run. It is
+  not hardened against deliberately hostile code.
+- **Token counts from the mock backend are `len/4`, not a real tokenizer.** Fine
+  for testing the matched-budget plumbing; every reported number comes from the
+  `hf` backend's true token counts.
 
 ## Layout
 
