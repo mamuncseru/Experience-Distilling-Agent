@@ -1,0 +1,167 @@
+"""Tests for the task suite's two guarantees: solvable, and discriminative.
+
+The discriminativeness tests are the ones that matter. A benchmark where some
+"hard" tasks can be passed without discovering the rules they advertise
+reports a success rate that is partly free, and every downstream comparison
+inherits the error. These assert empirically -- by actually running agents that
+skip each rule -- rather than trusting the generator's own filter.
+"""
+
+import pytest
+
+from eda.envs import graders as G
+from eda.envs import reference as R
+from eda.envs import tasks as T
+from eda.envs.rig import DirectTransport, Rig
+
+SPLITS = ("dev", "stream", "probe", "heldout_combo")
+
+
+@pytest.fixture(scope="module")
+def suites():
+    return {s: T.generate(s) for s in SPLITS}
+
+
+def run(task, read=R.read_calibrated):
+    core = task.new_core()
+    return R.solve(Rig(DirectTransport(core)), task.family, task.params, read=read)
+
+
+# ----------------------------------------------------------- shape and splits
+
+def test_split_sizes_and_tier_layout(suites):
+    assert len(suites["stream"]) == 50
+    assert len(suites["probe"]) == 30
+    for split, layout in T.SPLIT_LAYOUT.items():
+        counts = {}
+        for t in suites[split]:
+            counts[t.tier] = counts.get(t.tier, 0) + 1
+        assert counts == {tier: n for tier, n in layout}
+
+
+def test_generation_is_deterministic(suites):
+    for split in SPLITS:
+        again = T.generate(split)
+        assert [t.task_id for t in again] == [t.task_id for t in suites[split]]
+        assert [t.truth for t in again] == [t.truth for t in suites[split]]
+
+
+def test_task_ids_are_unique_across_splits(suites):
+    ids = [t.task_id for s in SPLITS for t in suites[s]]
+    assert len(ids) == len(set(ids))
+
+
+def test_medium_and_hard_always_command_a_real_gain_change(suites):
+    """Gain 1 is the power-up state, so set_gain(ch, 1) never slews the PGA and
+    rule 3 would not fire."""
+    for split in SPLITS:
+        for t in suites[split]:
+            if t.tier == "easy":
+                continue
+            gains = [v for k, v in t.params.items() if k.startswith("gain")]
+            assert gains and all(g != 1 for g in gains), t.task_id
+
+
+# ------------------------------------------------------------- solvability
+
+@pytest.mark.parametrize("split", SPLITS)
+def test_reference_solves_every_task(split, suites):
+    for t in suites[split]:
+        assert G.grade(run(t), t.truth, t.rtol).ok, f"{t.task_id} ({t.family})"
+
+
+# --------------------------------------------------------- discriminativeness
+
+@pytest.mark.parametrize("split", SPLITS)
+def test_every_active_silent_rule_is_load_bearing(split, suites):
+    """Skipping rule 3, 4 or 5 must fail every task where that rule is active.
+
+    Without the generator's discriminativeness filter this failed on 39% of
+    hard tasks: on the ratio families the two reads' thermal errors cancelled
+    in the quotient, so a solution with rule 5 wrong still landed in tolerance.
+    """
+    for t in suites[split]:
+        for rule, reader in R.RULE_SKIPPING_READERS.items():
+            if rule not in t.rules:
+                continue
+            try:
+                got = run(t, read=reader)
+            except Exception:
+                continue                          # a loud failure is discriminative
+            assert not G.grade(got, t.truth, t.rtol).ok, (
+                f"{t.task_id} ({t.family}, {t.tier}) passes while ignoring rule {rule}"
+            )
+
+
+def test_easy_tier_is_deliberately_free(suites):
+    """The easy tier disables rules 3-5, so every rule-skipping reader passes.
+
+    This is not a defect. It is the control: if the skill library shows a large
+    gain on `easy`, it is measuring something other than rule discovery.
+    """
+    easy = [t for t in suites["stream"] if t.tier == "easy"]
+    assert easy
+    for t in easy:
+        for reader in R.RULE_SKIPPING_READERS.values():
+            assert G.grade(run(t, read=reader), t.truth, t.rtol).ok
+
+
+def test_no_family_is_scale_invariant():
+    """A family whose answer survives a wrong calibration cannot test rules 3-5."""
+    for t in T.generate("dev") + T.generate("heldout_combo"):
+        if t.tier == "easy":
+            continue
+        assert not G.grade(run(t, read=R.read_ignoring_units), t.truth, t.rtol).ok
+
+
+# ------------------------------------------------------ compositional holdout
+
+def test_stream_never_co_occurs_two_non_read_skills(suites):
+    for t in suites["stream"]:
+        assert len(t.skills - {"read"}) <= 1, f"{t.task_id} leaks a skill pair"
+
+
+def test_heldout_requires_pairs_absent_from_stream(suites):
+    stream_pairs = {
+        frozenset(p)
+        for t in suites["stream"]
+        for p in [t.skills - {"read"}]
+        if len(p) > 1
+    }
+    assert stream_pairs == set()
+
+    seen = set()
+    for t in suites["heldout_combo"]:
+        pair = t.skills - {"read"}
+        assert len(pair) == 2, t.task_id
+        assert frozenset(pair) not in stream_pairs
+        seen.add(frozenset(pair))
+    assert len(seen) == 3, "all three held-out skill pairs must be represented"
+
+
+def test_stream_covers_each_atomic_skill_alone(suites):
+    covered = set()
+    for t in suites["stream"]:
+        covered |= t.skills
+    assert {"read", "band", "detrend", "multichannel"} <= covered
+
+
+# ------------------------------------------------------------- leak control
+
+def test_public_view_carries_no_answer(suites):
+    for t in suites["stream"][:5]:
+        pub = t.public()
+        assert set(pub) == {"task_id", "prompt", "tier"}
+        blob = repr(pub)
+        assert "truth" not in blob and str(t.truth) not in blob
+        for forbidden in ("cal_base", "components", "rules"):
+            assert forbidden not in blob
+
+
+def test_stream_order_permutes_without_changing_the_set(suites):
+    a = T.stream_order(1)
+    b = T.stream_order(2)
+    base = {t.task_id for t in suites["stream"]}
+    assert {t.task_id for t in a} == base
+    assert {t.task_id for t in b} == base
+    assert [t.task_id for t in a] != [t.task_id for t in b]

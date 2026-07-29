@@ -145,6 +145,12 @@ class RigCore:
             self._temp_c += n * self.heat_c_per_sample
         cal = self._cal_now(ch)
 
+        # Rule 4 off (the `easy` tier): the instrument reports microvolts
+        # directly, so gain and calibration drop out of the conversion and
+        # rule 3 has nothing left to corrupt.
+        if 4 not in self.rules:
+            gain, cal = 1, 1.0
+
         uv = true_signal_uv(self.spec, ch, n)
         counts = np.rint(uv * gain / cal).astype(np.int64)
         counts = np.clip(counts, -self.adc_max - 1, self.adc_max)
@@ -152,6 +158,8 @@ class RigCore:
 
     def cal_const(self, ch: int) -> float:
         self._check_channel(ch)
+        if 4 not in self.rules:
+            return 1.0
         return self._cal_now(ch)
 
     def status(self) -> dict:

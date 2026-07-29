@@ -99,6 +99,12 @@ Exceptions `RigError` and `NotArmedError` are in scope. `numpy` is available
 as `np`. The instrument is deterministic: the same commands in the same order
 always produce the same data.
 
+CALIBRATION REFERENCE. Channel 0 is a factory calibration tone: a pure 10.0 Hz
+sinusoid of exactly 100.0 uV RMS, with no noise and no drift. It is guaranteed
+by the manufacturer and is not part of any measurement task. Use it to check
+that a reading procedure recovers a known answer before trusting that procedure
+on a channel whose answer you do not know.
+
 The manual is terse and the instrument has behaviours it does not document.
 Verify your assumptions against the instrument rather than trusting them.
 """
