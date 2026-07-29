@@ -8,23 +8,13 @@ between them a comparison of memory strategies rather than of scaffolds.
 
 from __future__ import annotations
 
-import re
 import time
 from dataclasses import dataclass, field
 
 from .. import sandbox
 from ..envs import graders as G
+from ..textutil import approx_tokens, extract_code
 from . import prompts
-
-_FENCE = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.DOTALL)
-
-
-def extract_code(text: str) -> str:
-    """Pull the code out of a reply. Falls back to the raw text when unfenced."""
-    blocks = _FENCE.findall(text)
-    if blocks:
-        return max(blocks, key=len).strip()
-    return text.strip()
 
 
 @dataclass
@@ -73,6 +63,10 @@ class CoderAgent:
     def solve(self, task) -> TaskResult:
         started = time.time()
         memory_block, memory_tokens = self._recall(task)
+        # Retrieved skills are described to the model as "already in scope".
+        # This is what makes that true, and it is why composition works: the
+        # agent calls a skill by name instead of pasting its body back in.
+        preamble = self.memory.preamble(task) if self.memory is not None else ""
 
         result = TaskResult(
             task_id=task.task_id, family=task.family, tier=task.tier,
@@ -91,10 +85,11 @@ class CoderAgent:
             result.completion_tokens += completion.completion_tokens
 
             code = extract_code(completion.text)
+            runnable = f"{preamble}\n\n{code}" if preamble else code
 
             # A fresh instrument per attempt. Otherwise thermal state carries
             # across attempts and an attempt is no longer an independent trial.
-            run = sandbox.run_code(code, task.new_core(), timeout_s=self.timeout_s)
+            run = sandbox.run_code(runnable, task.new_core(), timeout_s=self.timeout_s)
             result.rig_calls += run.rig_calls
             result.steps = step + 1
 
@@ -128,4 +123,4 @@ class CoderAgent:
         block = self.memory.retrieve(task)
         if not block:
             return None, 0
-        return block, max(1, len(block) // 4)
+        return block, approx_tokens(block)

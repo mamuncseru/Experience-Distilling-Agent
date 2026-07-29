@@ -323,6 +323,45 @@ def generate(split: str) -> list[Task]:
     return tasks
 
 
+def variant(task: Task, salt: int = 1) -> Task:
+    """The same question asked of a *different* instrument.
+
+    Identical family, identical arguments, identical tier and rules -- but a
+    fresh `RigSpec`, so every channel's signal, drift and calibration constant
+    differ and the correct answer is a different number.
+
+    This is the skill-admission test. A candidate skill that passes its
+    originating task proves nothing: it may have hardcoded the answer, or a
+    constant only true of that instrument. Requiring it to pass the variant too
+    is what distinguishes an abstraction from a cached result, and it is cheap
+    because the reference already tells us the variant is solvable.
+    """
+    fam = FAMILIES[task.family]
+    for attempt in range(64):
+        rng = np.random.default_rng([task.index, salt, attempt, 7331])
+        spec = _make_spec(rng, seed=task.spec.seed + 100_000 + salt * 1000 + attempt)
+        truth = float(fam.truth(spec, task.params))
+        if not np.isfinite(truth) or abs(truth) < 1e-9:
+            continue
+        # The variant's answer must be *decisively* different from the
+        # original's, not merely outside tolerance. If the two happen to land
+        # 1% apart, a skill that hardcoded the first answer fails the check by
+        # a hair, and admission starts depending on the luck of the draw.
+        if abs(truth - task.truth) / abs(task.truth) < 20 * task.rtol:
+            continue
+        core = RigCore(spec=spec, rules=task.rules)
+        got = R.solve(Rig(DirectTransport(core)), fam.name, task.params)
+        if not G.grade(got, truth).ok:
+            continue
+        return Task(
+            task_id=f"{task.task_id}~v{salt}", family=task.family, tier=task.tier,
+            split=task.split, index=task.index, prompt=task.prompt,
+            params=task.params, skills=task.skills, depth=task.depth,
+            spec=spec, rules=task.rules, truth=truth, rtol=task.rtol,
+        )
+    raise RuntimeError(f"could not build a variant for {task.task_id}")
+
+
 def stream_order(seed: int) -> list[Task]:
     """The 50-task stream under one of the shuffled orderings."""
     tasks = generate("stream")
