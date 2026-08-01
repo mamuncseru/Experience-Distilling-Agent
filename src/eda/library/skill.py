@@ -142,11 +142,20 @@ def extract_skill_calls(source: str, known: set[str]) -> list[tuple[str, str]]:
     parameter names -- `read_calibrated(1, 8, 512)` and `read_calibrated(2, 4,
     1024)` must be distinguishable, and both must be distinguishable from a
     call whose arguments are computed rather than literal.
+
+    A name the solution *defines itself* is never counted, even when it matches
+    a library skill. An agent that rewrites `read_calibrated` from scratch has
+    reused nothing, and counting that as reuse inflates the headline metric
+    with exactly the behaviour the library is supposed to replace.
     """
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return []
+
+    shadowed = {n.name for n in ast.walk(tree)
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    known = set(known) - shadowed
 
     found = []
     for node in ast.walk(tree):

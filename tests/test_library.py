@@ -192,3 +192,34 @@ def test_top_k_limits_and_filters(store):
 
 def test_retrieval_on_an_empty_library_is_empty():
     assert LexicalRetriever().rank("anything", []) == []
+
+
+def test_a_locally_redefined_skill_does_not_count_as_reuse():
+    """An agent that rewrites a skill from scratch has reused nothing. Counting
+    it inflates the reuse rate with exactly the behaviour the library exists to
+    replace. Caught when the reference backend, which never touches the library,
+    reported six calls to read_calibrated."""
+    source = (
+        "def read_calibrated(ch, gain, n):\n"
+        "    return 1.0\n"
+        "def solve(rig):\n"
+        "    return read_calibrated(1, 8, 512)\n"
+    )
+    assert extract_skill_calls(source, {"read_calibrated"}) == []
+
+
+def test_a_genuinely_called_skill_still_counts():
+    source = "def solve(rig):\n    return read_calibrated(1, 8, 512)\n"
+    assert extract_skill_calls(source, {"read_calibrated"}) == [
+        ("read_calibrated", "(1, 8, 512)")]
+
+
+def test_shadowing_one_skill_does_not_hide_another():
+    source = (
+        "def read_calibrated(ch, gain, n):\n"
+        "    return 1.0\n"
+        "def solve(rig):\n"
+        "    return band_power_uv(read_calibrated(1, 8, 512), 8.0, 12.0)\n"
+    )
+    assert extract_skill_calls(source, {"read_calibrated", "band_power_uv"}) == [
+        ("band_power_uv", "(<expr>, 8.0, 12.0)")]

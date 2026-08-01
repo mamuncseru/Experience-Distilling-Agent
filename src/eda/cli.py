@@ -86,9 +86,55 @@ def cmd_tasks(args) -> int:
     return 0
 
 
+ARMS = ("no-memory", "recall", "skills", "skills-no-curation", "oracle-skills")
+
+
+def cmd_run(args) -> int:
+    """Run one (arm, ordering) cell of the Phase 5 experiment."""
+    from . import experiment
+
+    out_dir = Path(args.out) if args.out else REPO / "runs" / f"{args.arm}-s{args.seed}"
+    backend = _backend(args.backend, args.model)
+
+    print(f"arm={args.arm} order_seed={args.seed} backend={args.backend} "
+          f"max_steps={args.max_steps} -> {out_dir}\n")
+    summary = experiment.run_arm(
+        args.arm, args.seed, backend, out_dir,
+        max_steps=args.max_steps, timeout_s=args.timeout, k=args.k,
+        budget_tokens=args.budget_tokens, retriever_kind=args.retriever,
+        stream_limit=args.stream_limit, probe_limit=args.probe_limit,
+    )
+
+    print("\ncurve (frozen probe at each checkpoint):")
+    for point in json.loads((out_dir / "curve.json").read_text())["points"]:
+        print(f"  after {point['after_tasks']:3d} tasks  "
+              f"success={point['probe_success']:6.1%}  "
+              f"steps@success={point['probe_steps_on_success']}  "
+              f"skills={point['n_skills']:3d}  depth={point['composition_depth']}")
+    print(f"\nstream: {summary['stream']['overall']}")
+    print(f"memory: {summary['memory']}")
+    print(f"ledger: {summary['ledger_by_tag']}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="eda")
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    rn = sub.add_parser("run", help="run one (arm, ordering) cell of the experiment")
+    rn.add_argument("--arm", required=True, choices=ARMS)
+    rn.add_argument("--seed", type=int, default=1, help="stream ordering seed")
+    rn.add_argument("--backend", default="hf", choices=("hf", "reference"))
+    rn.add_argument("--model", default="Qwen/Qwen2.5-Coder-7B-Instruct")
+    rn.add_argument("--max-steps", type=int, default=6)
+    rn.add_argument("--timeout", type=float, default=25.0)
+    rn.add_argument("--k", type=int, default=4, help="skills/trajectories retrieved")
+    rn.add_argument("--budget-tokens", type=int, default=1200)
+    rn.add_argument("--retriever", default="embedding", choices=("embedding", "lexical"))
+    rn.add_argument("--stream-limit", type=int, default=0)
+    rn.add_argument("--probe-limit", type=int, default=0)
+    rn.add_argument("--out", default="")
+    rn.set_defaults(func=cmd_run)
 
     pr = sub.add_parser("probe", help="run the no-memory agent over a split")
     pr.add_argument("--split", default="probe", choices=sorted(T.SPLIT_LAYOUT))
