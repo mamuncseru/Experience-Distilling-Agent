@@ -59,10 +59,10 @@ def build_memory(arm: str, *, store_root: Path, retriever, backend,
     if arm == "skills":
         return SkillMemory(SkillStore(store_root), retriever, backend, k=k,
                            timeout_s=timeout_s)
-    # `skills-no-curation` is deliberately absent until Phase 4 lands. An arm
-    # whose distinguishing flag nothing reads would run, produce numbers, and be
-    # indistinguishable from `skills` -- a silently inert control is worse than
-    # a missing one.
+    if arm == "skills-no-curation":
+        from .library.curate import CurationPolicy
+        return SkillMemory(SkillStore(store_root), retriever, backend, k=k,
+                           timeout_s=timeout_s, policy=CurationPolicy.off())
     if arm == "oracle-skills":
         # backend=None means retrieval-only: the hand-written library is held
         # constant from task 0. That is the point of the ceiling arm.

@@ -115,7 +115,9 @@ class SkillMemory:
 
     def __init__(self, store, retriever: Retriever, backend, k: int = 4,
                  frozen: bool = False, timeout_s: float = 25.0,
-                 min_score: float = 0.0) -> None:
+                 min_score: float = 0.0, policy=None) -> None:
+        from ..library.curate import CurationPolicy
+
         self.store = store
         self.retriever = retriever
         self.backend = backend
@@ -123,10 +125,12 @@ class SkillMemory:
         self.frozen = frozen
         self.timeout_s = timeout_s
         self.min_score = min_score
+        self.policy = policy if policy is not None else CurationPolicy()
         self._offered: dict[str, list] = {}
         self.abstraction_calls = 0
         self.admitted = 0
         self.rejected: list[tuple[str, str]] = []
+        self.curation_actions: list[dict] = []
 
     # ------------------------------------------------------------- retrieve
 
@@ -211,8 +215,15 @@ class SkillMemory:
             self.store.add(skill)
             self.admitted += 1
 
+        from ..library.curate import curate
+        actions = curate(self.store, self.policy)
+        if any(actions.values()):
+            self.curation_actions.append({"after_task": task.task_id, **actions})
+
     def stats(self) -> dict:
+        retired = {k: sum(len(a.get(k, [])) for a in self.curation_actions)
+                   for k in ("deduplicated", "deprecated", "evicted")}
         return {"kind": self.name, "admitted": self.admitted,
                 "rejected": len(self.rejected),
                 "abstraction_calls": self.abstraction_calls,
-                **self.store.stats()}
+                **retired, **self.store.stats()}
