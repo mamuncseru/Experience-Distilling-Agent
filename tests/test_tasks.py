@@ -165,3 +165,38 @@ def test_stream_order_permutes_without_changing_the_set(suites):
     assert {t.task_id for t in a} == base
     assert {t.task_id for t in b} == base
     assert [t.task_id for t in a] != [t.task_id for t in b]
+
+
+# ------------------------------------------------------------- the tier ladder
+
+def test_each_tier_adds_exactly_one_silent_rule():
+    """The ladder exists because of a measurement: with easy -> medium adding
+    rules 4 and 3 at once, the no-memory floor was 0% on medium and hard, and a
+    library that learns from its own successes cannot bootstrap from 0%."""
+    silent = [
+        (tier, sorted(T.TIERS[tier][0] & {3, 4, 5}))
+        for tier in T.TIER_ORDER
+    ]
+    assert silent == [
+        ("easy", []),
+        ("units", [4]),
+        ("medium", [3, 4]),
+        ("hard", [3, 4, 5]),
+    ]
+
+
+def test_the_ladder_is_strictly_nested():
+    rules = [T.TIERS[t][0] for t in T.TIER_ORDER]
+    for lower, higher in zip(rules, rules[1:]):
+        assert lower < higher, "each tier must strictly extend the one below it"
+
+
+def test_units_tier_tests_rule_4_and_only_rule_4(suites):
+    """Rule 4 must be fatal there; rules 3 and 5 must not fire at all, or the
+    tier is not the single-rule stepping stone it exists to be."""
+    units = [t for t in suites["stream"] if t.tier == "units"]
+    assert units
+    for t in units:
+        assert not G.grade(run(t, read=R.read_ignoring_units), t.truth, t.rtol).ok
+        assert G.grade(run(t, read=R.read_without_settling), t.truth, t.rtol).ok
+        assert G.grade(run(t, read=R.read_with_early_cal), t.truth, t.rtol).ok

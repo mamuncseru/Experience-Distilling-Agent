@@ -53,11 +53,28 @@ TASK_CHANNELS = (1, 2, 3)
 #: never fires -- producing a task that is labelled hard and graded free.
 #: Requiring an actual gain change guarantees every medium/hard task exercises
 #: the staleness trap.
+#: The `units` tier exists because of a measurement, not a guess. With only
+#: easy/medium/hard, the step from easy to medium activated two silent rules at
+#: once (4 then 3) and the no-memory floor measured 0% on medium and hard --
+#: and a library that learns from its own successes cannot bootstrap from 0%.
+#: Worse, skills abstracted from `easy` ignore rules 3-5 and are actively wrong
+#: higher up, so the expected curve was flat or negative.
+#:
+#: `units` adds rule 4 alone. That is genuinely discoverable: the channel 0
+#: tone reads high by exactly gain/cal, and cal_const supplies cal. It gives the
+#: library something correct to learn early, and the read procedure learned
+#: there is one `settle()` away from what medium needs -- which is the adapt-
+#: and-compose behaviour the experiment is trying to measure, rather than
+#: rediscovery from nothing.
 TIERS = {
     "easy":   (frozenset({1, 2}),          (64, 128),       (1,)),
+    "units":  (frozenset({1, 2, 4}),       (128, 256),      (2, 4, 8, 16, 32)),
     "medium": (frozenset({1, 2, 3, 4}),    (128, 256, 512), (2, 4, 8, 16, 32)),
     "hard":   (frozenset({1, 2, 3, 4, 5}), (512, 1024),     (2, 4, 8, 16, 32)),
 }
+
+#: Tiers in increasing difficulty, for reporting.
+TIER_ORDER = ("easy", "units", "medium", "hard")
 
 #: Seed ranges, fixed so the splits cannot drift as the code changes.
 SPLIT_SEED_BASE = {"dev": 0, "stream": 1000, "probe": 2000, "heldout_combo": 3000}
@@ -67,9 +84,9 @@ SPLIT_LAYOUT = {
     # `dev` is never reported, so it is sized for a usable headroom estimate in
     # the Phase 0 falsification probe. Running that probe on `probe` would burn
     # the frozen split's first read before the experiment even starts.
-    "dev":           (("easy", 8), ("medium", 16), ("hard", 16)),
-    "stream":        (("easy", 10), ("medium", 20), ("hard", 20)),
-    "probe":         (("easy", 6), ("medium", 12), ("hard", 12)),
+    "dev":           (("easy", 6), ("units", 12), ("medium", 11), ("hard", 11)),
+    "stream":        (("easy", 8), ("units", 14), ("medium", 14), ("hard", 14)),
+    "probe":         (("easy", 6), ("units", 8), ("medium", 8), ("hard", 8)),
     "heldout_combo": (("hard", 24),),
 }
 

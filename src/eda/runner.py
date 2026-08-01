@@ -90,7 +90,8 @@ def format_summary(summary: dict) -> str:
         f"steps@success={o['mean_steps_on_success']}  "
         f"tokens/task={o['mean_total_tokens']:.0f}"
     )
-    for tier in ("easy", "medium", "hard"):
+    from .envs.tasks import TIER_ORDER
+    for tier in TIER_ORDER:
         b = summary["by_tier"].get(tier)
         if not b or not b["n"]:
             continue
