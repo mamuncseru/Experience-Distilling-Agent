@@ -162,9 +162,12 @@ class SkillMemory:
     # -------------------------------------------------------------- observe
 
     def observe(self, task, result) -> None:
+        # Pop before the frozen check. `retrieve` fills `_offered` on every
+        # task including probe tasks, so returning early would leak an entry
+        # per probe task per checkpoint and grow without bound across a run.
+        offered = self._offered.pop(task.task_id, [])
         if self.frozen:
             return
-        offered = self._offered.pop(task.task_id, [])
         self._record_usage(offered, result)
         if result.solved and result.turns:
             self._distil(task, result)
