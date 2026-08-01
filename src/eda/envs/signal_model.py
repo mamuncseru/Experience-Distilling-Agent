@@ -82,11 +82,21 @@ class ChannelSpec:
 
 @dataclass(frozen=True)
 class RigSpec:
-    """A complete instrument configuration: every channel, plus a noise seed."""
+    """A complete instrument configuration: every channel, plus a noise seed.
+
+    `initial_gains` is the PGA setting each channel powers up at. It is not
+    cosmetic. With every channel powering up at gain 1, an agent that skips
+    rule 3 reads at gain 1, and if it also skips the `/gain` in rule 4 the two
+    errors cancel *exactly* -- `counts * cal / 1` is the right answer. Measured
+    before this existed: that doubly-wrong procedure passed **100% of medium
+    tasks**, so the tier tested nothing and its measured success was an
+    artefact. Powering up at an arbitrary gain removes the cancellation.
+    """
 
     channels: tuple[ChannelSpec, ...]
     seed: int = 0
     sample_rate_hz: float = SAMPLE_RATE_HZ
+    initial_gains: tuple[int, ...] = ()
 
     @property
     def n_channels(self) -> int:

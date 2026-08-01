@@ -86,7 +86,11 @@ class RigCore:
         self._armed = False
         self._settled = True
         self._temp_c = self.temp_ref_c
-        self._gain = {ch: 1 for ch in range(n)}
+        # Power-up gains come from the spec. See RigSpec.initial_gains: a
+        # uniform power-up gain of 1 lets a skipped `settle()` cancel a skipped
+        # `/gain` exactly, which made the whole medium tier free.
+        gains = self.spec.initial_gains or tuple(1 for _ in range(n))
+        self._gain = {ch: int(gains[ch]) for ch in range(n)}
         self._prev_gain = dict(self._gain)
         self.calls = []
 

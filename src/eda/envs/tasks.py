@@ -17,7 +17,7 @@ would otherwise be scored as agent failure.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 import numpy as np
@@ -43,42 +43,31 @@ TASK_CHANNELS = (1, 2, 3)
 
 #: Tier -> (active hidden rules, acquisition lengths, gains allowed).
 #:
-#: Rule 5 only bites at n >= 256, so putting it in `hard` alongside long
-#: acquisitions is what makes that tier actually harder rather than nominally so.
-#: `easy` disables rule 4, which means the instrument reports microvolts
-#: directly -- so gain is forced to 1, because dividing by a gain the hardware
-#: is ignoring would corrupt a correct answer.
-#: Gain 1 is excluded from medium and hard on purpose. The rig powers up at
-#: gain 1, so `set_gain(ch, 1)` is a no-op, the PGA never slews, and rule 3
-#: never fires -- producing a task that is labelled hard and graded free.
-#: Requiring an actual gain change guarantees every medium/hard task exercises
-#: the staleness trap.
-#: The `units` tier exists because of a measurement, not a guess. With only
-#: easy/medium/hard, the step from easy to medium activated two silent rules at
-#: once (4 then 3) and the no-memory floor measured 0% on medium and hard --
-#: and a library that learns from its own successes cannot bootstrap from 0%.
-#: Worse, skills abstracted from `easy` ignore rules 3-5 and are actively wrong
-#: higher up, so the expected curve was flat or negative.
+#: The ladder below is the product of three measurements, not a design sketch.
+#: Each rung adds exactly one *silent* rule, because the silent rules are what
+#: this project measures.
 #:
-#: `units` adds rule 4 alone. That is genuinely discoverable: the channel 0
-#: tone reads high by exactly gain/cal, and cal_const supplies cal. It gives the
-#: library something correct to learn early, and the read procedure learned
-#: there is one `settle()` away from what medium needs -- which is the adapt-
-#: and-compose behaviour the experiment is trying to measure, rather than
-#: rediscovery from nothing.
-#: Rule 2 sits at `hard` alone, and that placement was also forced by a
-#: measurement. The first ladder put it at every tier -- but `easy` tasks are
-#: gain-1 and never call set_gain, so rule 2 never actually fired there, and
-#: `units` introduced rules 2 and 4 *simultaneously*. The measured result was
-#: units 0/12: the model wrote arm() -> set_gain() -> sample(), was disarmed by
-#: rule 2, and spent its remaining attempts flailing at the ordering without
-#: ever reaching the units question. 7 of 12 called cal_const, so it was
-#: reaching for calibration and never getting to use it.
+#:  - `units` exists because easy -> medium once activated rules 4 and 3
+#:    together and the no-memory floor measured 0% on both. A library that
+#:    learns from its own successes cannot bootstrap from 0%, and skills
+#:    abstracted from `easy` ignore rules 3-5, so they are actively wrong higher
+#:    up. `units` adds rule 4 alone, which is discoverable from the calibration
+#:    tone: it reads high by exactly gain/cal, and cal_const supplies cal.
 #:
-#: Rule 2 is a *loud* ordering constraint. Discovering it is not what this
-#: project measures -- the silent rules 3, 4 and 5 are -- and leaving it at the
-#: bottom let it block every rung above. It stays in the benchmark, at the top,
-#: where it belongs.
+#:  - Rule 2 sits at `hard` alone. It was originally at every tier, but `easy`
+#:    tasks are gain-1 and never call set_gain, so it never fired there and
+#:    `units` got rules 2 and 4 at once. Measured: units 0/12, with the model
+#:    disarmed by rule 2 and never reaching the units question. It is a loud
+#:    ordering constraint, not one of the silent traps, and at the bottom of the
+#:    ladder it blocked every rung above.
+#:
+#:  - Gain 1 is excluded above `easy` so that set_gain always slews the PGA and
+#:    rule 3 actually fires. `easy` disables rule 4, so the instrument reports
+#:    microvolts directly and gain is forced to 1 -- dividing by a gain the
+#:    hardware is ignoring would corrupt a correct answer.
+#:
+#: Rule 5 only bites at n >= 256, which is why `hard` pairs it with long
+#: acquisitions rather than merely declaring itself hard.
 TIERS = {
     "easy":   (frozenset({1}),             (64, 128),       (1,)),
     "units":  (frozenset({1, 4}),          (128, 256),      (2, 4, 8, 16, 32)),
@@ -235,6 +224,20 @@ class Task:
 
 # ------------------------------------------------------------- construction
 
+def _initial_gains(rng, n_channels: int, requested: dict[int, int]) -> tuple[int, ...]:
+    """Power-up gains, chosen to differ from what each task asks for.
+
+    If a channel already sits at the gain the task wants, `set_gain` is a no-op
+    and rule 3 never fires -- the same defect that made gain 1 unusable as a
+    universal power-up value.
+    """
+    gains = []
+    for ch in range(n_channels):
+        options = [g for g in VALID_GAINS if g != requested.get(ch)]
+        gains.append(int(rng.choice(options)))
+    return tuple(gains)
+
+
 def _make_spec(rng: np.random.Generator, seed: int) -> RigSpec:
     cals = rng.permutation(np.linspace(0.28, 0.62, 6))[: len(TASK_CHANNELS)]
     channels = [reference_channel()]
@@ -285,9 +288,16 @@ def _is_discriminative(spec, rules, family: str, params: dict, truth: float) -> 
     existed, that was 39% of hard tasks -- tasks that advertise a rule they do
     not actually test.
     """
-    for rule, reader in R.RULE_SKIPPING_READERS.items():
-        if rule not in rules:
-            continue                              # not active at this tier
+    candidates = [(frozenset({rule}), reader)
+                  for rule, reader in R.RULE_SKIPPING_READERS.items()]
+    # Rules must also be tested in combination. A task can be discriminative
+    # against every single-rule error and still be free to an agent making two
+    # that cancel -- which is exactly what happened at the medium tier.
+    candidates += list(R.COMPENSATING_READERS.values())
+
+    for needed, reader in candidates:
+        if not needed <= rules:
+            continue                              # not all active at this tier
         core = RigCore(spec=spec, rules=rules)
         try:
             got = R.solve(Rig(DirectTransport(core)), family, params, read=reader)
@@ -308,6 +318,12 @@ def _build_one(split: str, tier: str, index: int, families: tuple[str, ...]) -> 
         fam = FAMILIES[str(rng.choice(families))]
         spec = _make_spec(rng, seed)
         params = _sample_params(rng, fam, tier)
+
+        requested = {params[k.replace("gain", "ch")]: v
+                     for k, v in params.items() if k.startswith("gain")}
+        spec = replace(spec, initial_gains=_initial_gains(
+            rng, spec.n_channels, requested))
+
         truth = float(fam.truth(spec, params))
 
         if not np.isfinite(truth) or abs(truth) < 1e-9:
@@ -370,6 +386,10 @@ def variant(task: Task, salt: int = 1) -> Task:
     for attempt in range(64):
         rng = np.random.default_rng([task.index, salt, attempt, 7331])
         spec = _make_spec(rng, seed=task.spec.seed + 100_000 + salt * 1000 + attempt)
+        requested = {task.params[k.replace("gain", "ch")]: v
+                     for k, v in task.params.items() if k.startswith("gain")}
+        spec = replace(spec, initial_gains=_initial_gains(
+            rng, spec.n_channels, requested))
         truth = float(fam.truth(spec, task.params))
         if not np.isfinite(truth) or abs(truth) < 1e-9:
             continue

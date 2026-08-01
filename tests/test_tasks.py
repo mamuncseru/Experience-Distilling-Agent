@@ -211,3 +211,38 @@ def test_units_tier_tests_rule_4_and_only_rule_4(suites):
         assert not G.grade(run(t, read=R.read_ignoring_units), t.truth, t.rtol).ok
         assert G.grade(run(t, read=R.read_without_settling), t.truth, t.rtol).ok
         assert G.grade(run(t, read=R.read_with_early_cal), t.truth, t.rtol).ok
+
+
+def test_no_task_is_free_to_compensating_errors(suites):
+    """Rules must be discriminative in COMBINATION, not just one at a time.
+
+    An unsettled read arrives at the power-up gain; if that gain were 1 and the
+    agent also skipped the /gain, the two errors would cancel exactly. Found in
+    a live trajectory -- the model wrote it, passed a medium task, and had
+    understood neither rule. Measured before RigSpec.initial_gains existed, it
+    passed 100% of medium tasks.
+    """
+    for split in SPLITS:
+        for t in suites[split]:
+            for needed, reader in R.COMPENSATING_READERS.values():
+                if not needed <= t.rules:
+                    continue
+                try:
+                    got = run(t, read=reader)
+                except Exception:
+                    continue
+                assert not G.grade(got, t.truth, t.rtol).ok, (
+                    f"{t.task_id} ({t.family}, {t.tier}) is free to compensating errors")
+
+
+def test_power_up_gain_never_equals_the_requested_gain(suites):
+    """Otherwise set_gain is a no-op and rule 3 never fires."""
+    for split in SPLITS:
+        for t in suites[split]:
+            if t.tier == "easy" or not t.spec.initial_gains:
+                continue
+            for key, gain in t.params.items():
+                if not key.startswith("gain"):
+                    continue
+                ch = t.params[key.replace("gain", "ch")]
+                assert t.spec.initial_gains[ch] != gain, t.task_id

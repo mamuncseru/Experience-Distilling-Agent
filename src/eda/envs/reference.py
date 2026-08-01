@@ -72,12 +72,37 @@ def read_with_early_cal(rig, ch, gain, n):
     return raw * k / gain
 
 
+def read_unsettled_without_gain(rig, ch, gain, n):
+    """Skips rule 3 *and* the gain division, so the two errors can cancel.
+
+    The compensating-error path. An unsettled read arrives at the power-up
+    gain; if that gain is 1 and the agent also forgets to divide by the gain it
+    asked for, `counts * cal` is exactly right. Found in a live trajectory --
+    the model wrote this, passed a medium task, and had understood neither
+    rule. Measured across the suite it passed **100% of medium tasks**.
+
+    `RigSpec.initial_gains` is what closes it; this reader is what proves the
+    hole stays closed.
+    """
+    rig.arm()
+    rig.set_gain(ch, gain)
+    raw = np.asarray(rig.sample(ch, n), dtype=float)
+    return raw * rig.cal_const(ch)
+
+
 #: Hidden rule -> a reader that ignores exactly that rule. Used to prove each
 #: rule is load-bearing on each task where it is active.
 RULE_SKIPPING_READERS: dict[int, Reader] = {
     3: read_without_settling,
     4: read_ignoring_units,
     5: read_with_early_cal,
+}
+
+#: Readers that get two rules wrong in ways that could cancel. Testing rules
+#: one at a time is not enough: a task can be discriminative against every
+#: single-rule error and still be free to an agent making two.
+COMPENSATING_READERS: dict[str, tuple[frozenset[int], Reader]] = {
+    "unsettled_without_gain": (frozenset({3, 4}), read_unsettled_without_gain),
 }
 
 
