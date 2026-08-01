@@ -207,20 +207,21 @@ Seed ranges are fixed in code so the split cannot drift.
 - [x] **Phase 1 — Core runtime.** Sandboxed executor, `LLMBackend`
       (`mock` / `hf` / `anthropic`), `CallLedger`, the task loop, and JSONL
       trajectory logging with full code/stdout/verdict records. **Done.**
-- [ ] **Phase 2 — Baselines.** `no-memory` as the floor and `recall` as the
-      matched-budget control. This is the line every later number is measured
-      against, and it is built *before* the library so the comparison cannot be
-      retrofitted.
-- [ ] **Phase 3 — The library.** Abstraction (trajectory → named parameterized
+- [x] **Phase 2 — Baselines.** `no-memory` as the floor and `recall` as the
+      matched-budget control. Built *before* the library so the comparison
+      cannot be retrofitted. **Done.**
+- [x] **Phase 3 — The library.** Abstraction (trajectory → named parameterized
       function), verification, on-disk schema, embedding retrieval, and
-      composition. Plus `oracle-skills` for the ceiling.
-- [ ] **Phase 4 — Curation.** Dedup by behaviour, deprecation on repeated
-      failure, per-skill utility statistics, and bounded library growth.
-- [ ] **Phase 5 — The experiment.** 50 sequential tasks × 5 orderings × all
-      arms, with frozen probes at every checkpoint.
-- [ ] **Phase 6 — Analysis.** Learning curves, paired bootstrap CIs, per-tier
-      breakdown, held-out combination generalization, and the memorization
-      audit.
+      composition. Plus `oracle-skills` for the ceiling. **Done.**
+- [x] **Phase 4 — Curation.** Dedup by alpha-renamed AST, deprecation on
+      repeated failure, per-skill utility statistics, bounded growth, and the
+      `skills-no-curation` ablation. **Done.**
+- [ ] **Phase 5 — The experiment.** 50 sequential tasks × orderings × all arms,
+      with frozen probes at every checkpoint. *Runner and frozen-probe contract
+      done; blocked on the cold-start question below.*
+- [x] **Phase 6 — Analysis.** Paired bootstrap CIs, per-tier breakdown,
+      memorization audit, retrieval-vs-reasoning attribution, negative-transfer
+      report. **Done** (awaiting data).
 - [ ] **Phase 7 — LoRA distillation (stretch).** Distill successful
       trajectories into a LoRA adapter and compare *weights* against *retrieval*
       at matched task exposure. The honest framing: same experience, two
@@ -261,6 +262,45 @@ argument: **solvable** (the canonical procedure passes) and **discriminative**
 The `easy` row is the control, not a defect: that tier disables rules 3–5, so a
 large library gain there would be measuring something other than rule discovery.
 The rule-5 row is 100% at medium because rule 5 is inactive at that tier.
+
+## The cold-start problem
+
+The Phase 0f probe confirmed headroom — and then raised the opposite risk. The
+first measured floor was **easy 100%, medium 0%, hard 0%**.
+
+Headroom that total is not a good result, it is a different failure. A library
+that learns from its own successes cannot bootstrap from a 0% success rate. If
+the agent only ever solves `easy` tasks, it only ever abstracts skills that
+ignore rules 3–5 — and those skills are *actively wrong* on medium and hard, so
+the expected curve is flat or negative and the experiment measures nothing about
+skill libraries.
+
+Reading the trajectories rather than the summary found two harness defects that
+were being scored as model failure. Both are now fixed:
+
+1. **A self-check that raises destroys the feedback channel.** The model,
+   unprompted, did exactly the right thing — validated its procedure against the
+   channel 0 calibration tone — and then `raise`d when the check failed. That
+   grades as "no value produced", so it learned nothing about its answer, and it
+   repeated the same code for four more attempts. It was one `print` from the
+   answer: the tone RMS would have read ~2857 against an expected 100.0, and
+   that ratio *is* gain/cal. The contract now requires `solve` to return a float
+   always and to print diagnostics rather than raise.
+2. **Greedy retries are a fixed point.** At temperature 0 the context grows by
+   one observation and the model regenerates essentially the same code. The
+   `seed` argument could not help — it does nothing when `do_sample=False`. The
+   first attempt stays greedy; retries are sampled.
+
+Neither change makes the environment easier. The first stops the agent
+destroying its own evidence; the second stops the budget being spent
+re-deriving an identical answer.
+
+If the floor remains at 0% on medium after these fixes, the remaining lever is
+the **tier ladder**. `easy` → `medium` currently activates two silent rules at
+once (4, then 3). Inserting a tier that adds rule 4 alone would let each rule be
+discovered singly, which is both more learnable and more informative — it would
+show *which* rule the library helps with. That change is specified but not made,
+because it should be driven by the measurement rather than by anticipation.
 
 ## Known limitations
 
