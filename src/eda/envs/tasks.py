@@ -66,10 +66,23 @@ TASK_CHANNELS = (1, 2, 3)
 #: there is one `settle()` away from what medium needs -- which is the adapt-
 #: and-compose behaviour the experiment is trying to measure, rather than
 #: rediscovery from nothing.
+#: Rule 2 sits at `hard` alone, and that placement was also forced by a
+#: measurement. The first ladder put it at every tier -- but `easy` tasks are
+#: gain-1 and never call set_gain, so rule 2 never actually fired there, and
+#: `units` introduced rules 2 and 4 *simultaneously*. The measured result was
+#: units 0/12: the model wrote arm() -> set_gain() -> sample(), was disarmed by
+#: rule 2, and spent its remaining attempts flailing at the ordering without
+#: ever reaching the units question. 7 of 12 called cal_const, so it was
+#: reaching for calibration and never getting to use it.
+#:
+#: Rule 2 is a *loud* ordering constraint. Discovering it is not what this
+#: project measures -- the silent rules 3, 4 and 5 are -- and leaving it at the
+#: bottom let it block every rung above. It stays in the benchmark, at the top,
+#: where it belongs.
 TIERS = {
-    "easy":   (frozenset({1, 2}),          (64, 128),       (1,)),
-    "units":  (frozenset({1, 2, 4}),       (128, 256),      (2, 4, 8, 16, 32)),
-    "medium": (frozenset({1, 2, 3, 4}),    (128, 256, 512), (2, 4, 8, 16, 32)),
+    "easy":   (frozenset({1}),             (64, 128),       (1,)),
+    "units":  (frozenset({1, 4}),          (128, 256),      (2, 4, 8, 16, 32)),
+    "medium": (frozenset({1, 3, 4}),       (128, 256, 512), (2, 4, 8, 16, 32)),
     "hard":   (frozenset({1, 2, 3, 4, 5}), (512, 1024),     (2, 4, 8, 16, 32)),
 }
 

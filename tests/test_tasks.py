@@ -185,6 +185,17 @@ def test_each_tier_adds_exactly_one_silent_rule():
     ]
 
 
+def test_rule_2_is_confined_to_the_hard_tier():
+    """Rule 2 is a loud ordering constraint, not one of the silent traps this
+    project measures. With it active at every tier it never fired on `easy`
+    (gain-1 tasks never call set_gain), so `units` introduced rules 2 and 4 at
+    once and measured 0/12 -- the model was disarmed by rule 2 and never
+    reached the units question at all."""
+    for tier in ("easy", "units", "medium"):
+        assert 2 not in T.TIERS[tier][0], f"rule 2 leaked into {tier}"
+    assert 2 in T.TIERS["hard"][0]
+
+
 def test_the_ladder_is_strictly_nested():
     rules = [T.TIERS[t][0] for t in T.TIER_ORDER]
     for lower, higher in zip(rules, rules[1:]):
