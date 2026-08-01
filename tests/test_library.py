@@ -223,3 +223,54 @@ def test_shadowing_one_skill_does_not_hide_another():
     )
     assert extract_skill_calls(source, {"read_calibrated", "band_power_uv"}) == [
         ("band_power_uv", "(<expr>, 8.0, 12.0)")]
+
+
+# ------------------------------------------------- trivial wrapper rejection
+
+WRAPPERS = {
+    "arm_rig": 'def arm_rig(rig):\n    """Arm the rig."""\n    rig.arm()\n',
+    "set_gain": 'def set_gain(rig, ch, g):\n    """Set gain."""\n    rig.set_gain(ch, g)\n',
+    "sample_data": 'def sample_data(rig, ch, n):\n    """Sample."""\n    return rig.sample(ch, n)\n',
+}
+
+REAL = {
+    "calculate_rms": (
+        'def calculate_rms(data):\n'
+        '    """RMS of the data."""\n'
+        '    return np.sqrt(np.mean(np.array(data) ** 2))\n'),
+    "apply_calibration": (
+        'def apply_calibration(rig, ch, data):\n'
+        '    """Convert to microvolts."""\n'
+        '    k = rig.cal_const(ch)\n'
+        '    return [x * k for x in data]\n'),
+    "read_calibrated": (
+        'def read_calibrated(ch, gain, n):\n'
+        '    """Read in microvolts."""\n'
+        '    rig.set_gain(ch, gain)\n'
+        '    rig.settle()\n'
+        '    rig.arm()\n'
+        '    raw = np.asarray(rig.sample(ch, n), dtype=float)\n'
+        '    return raw * rig.cal_const(ch) / gain\n'),
+}
+
+
+@pytest.mark.parametrize("name", sorted(WRAPPERS))
+def test_pass_through_wrappers_are_detected(name):
+    """These six were admitted in a smoke run and frozen-probe success fell
+    from 83% to 0%: offered a set_gain wrapper on an easy task that never
+    needed a gain change, the model called it, and rule 2 silently disarmed
+    the front-end."""
+    from eda.library.skill import is_trivial_wrapper
+    assert is_trivial_wrapper(WRAPPERS[name], name)
+
+
+@pytest.mark.parametrize("name", sorted(REAL))
+def test_real_helpers_are_not_mistaken_for_wrappers(name):
+    from eda.library.skill import is_trivial_wrapper
+    assert not is_trivial_wrapper(REAL[name], name)
+
+
+def test_a_wrapper_with_a_computed_argument_is_not_trivial():
+    from eda.library.skill import is_trivial_wrapper
+    src = 'def f(rig, ch, n):\n    return rig.sample(ch, n * 2)\n'
+    assert not is_trivial_wrapper(src, "f")

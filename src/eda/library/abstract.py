@@ -25,7 +25,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..textutil import extract_code
-from .skill import Skill, analyze, defined_functions, docstring_of
+from .skill import (
+    Skill,
+    analyze,
+    defined_functions,
+    docstring_of,
+    is_trivial_wrapper,
+)
 from .verify import Admission, verify
 
 INSTRUCTIONS = """\
@@ -161,6 +167,12 @@ def _skills_from(block: str, task, store) -> list[Skill]:
         # An identical redefinition of a library skill is not a new skill.
         existing = store.get(name) if store is not None else None
         if existing is not None and existing.source.strip() == source.strip():
+            continue
+
+        # A pass-through wrapper of one instrument call encodes nothing that
+        # the API documentation does not already say, and it actively misleads
+        # -- see `is_trivial_wrapper`.
+        if is_trivial_wrapper(source, name):
             continue
 
         params, calls = analyze(source, name, known=known)

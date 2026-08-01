@@ -115,8 +115,23 @@ class SkillMemory:
 
     def __init__(self, store, retriever: Retriever, backend, k: int = 4,
                  frozen: bool = False, timeout_s: float = 25.0,
-                 min_score: float = 0.0, policy=None) -> None:
+                 min_score: float = 0.0, policy=None,
+                 min_steps_to_distil: int = 2) -> None:
         from ..library.curate import CurationPolicy
+
+        # Distil from struggle, not from what the model already knew.
+        #
+        # A task solved on the first attempt taught the agent nothing -- there
+        # was no discovery to capture -- and asking for a refactor of it yields
+        # restatements of the API. That is exactly how the smoke run poisoned
+        # its library: both its successes were first-attempt easy tasks, the
+        # abstraction produced six pass-through wrappers, and frozen-probe
+        # success fell from 83% to 0%.
+        #
+        # This also self-limits correctly later: once the library is good
+        # enough that a task lands in one attempt, there is by construction
+        # nothing new to learn from it.
+        self.min_steps_to_distil = min_steps_to_distil
 
         self.store = store
         self.retriever = retriever
@@ -173,7 +188,8 @@ class SkillMemory:
         if self.frozen:
             return
         self._record_usage(offered, result)
-        if result.solved and result.turns:
+        if (result.solved and result.turns
+                and result.steps >= self.min_steps_to_distil):
             self._distil(task, result)
 
     def _record_usage(self, offered, result) -> None:

@@ -166,3 +166,33 @@ def test_unknown_arm_is_rejected(tmp_path):
     with pytest.raises(ValueError, match="unknown arm"):
         E.build_memory("wishful", store_root=tmp_path, retriever=LexicalRetriever(),
                        backend=None, budget_tokens=100, k=2, timeout_s=5)
+
+
+# ------------------------------------------- distil from struggle, not recall
+
+def test_a_first_attempt_success_is_not_distilled(easy_task, tmp_path):
+    """Both of the smoke run's successes were first-attempt easy tasks. The
+    abstraction of them produced six pass-through wrappers and frozen-probe
+    success fell from 83% to 0%. A task solved first try taught nothing."""
+    store = SkillStore(tmp_path / "lib")
+    memory = SkillMemory(store, LexicalRetriever(), solving_backend(easy_task))
+    result = TaskResult(task_id=easy_task.task_id, family=easy_task.family,
+                        tier=easy_task.tier, split="dev", solved=True, steps=1,
+                        turns=[Turn(0, "def solve(rig):\n    return 1.0", "", True, 0, 0.0)])
+
+    memory.observe(easy_task, result)
+    assert memory.abstraction_calls == 0
+    assert len(store) == 0
+
+
+def test_a_hard_won_success_is_distilled(easy_task, tmp_path):
+    store = SkillStore(tmp_path / "lib")
+    memory = SkillMemory(store, LexicalRetriever(), solving_backend(easy_task))
+    turns = [Turn(i, "def solve(rig):\n    return 1.0", "", i == 2, 0, 0.0)
+             for i in range(3)]
+    result = TaskResult(task_id=easy_task.task_id, family=easy_task.family,
+                        tier=easy_task.tier, split="dev", solved=True, steps=3,
+                        turns=turns)
+
+    memory.observe(easy_task, result)
+    assert memory.abstraction_calls == 1

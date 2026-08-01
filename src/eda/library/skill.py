@@ -121,6 +121,44 @@ def analyze(source: str, name: str,
     return tuple(params), tuple(called)
 
 
+def is_trivial_wrapper(source: str, name: str) -> bool:
+    """True if `name` merely forwards one instrument call and adds nothing.
+
+    Measured harm, not tidiness. A smoke run admitted six of these -- arm_rig
+    wrapping rig.arm(), set_gain wrapping rig.set_gain() -- and frozen-probe
+    success fell from 83% to 0%. They cost retrieval slots and context, and
+    worse, they *induce* behaviour: offered a set_gain wrapper on an easy task
+    that never needed a gain change, the model called it, and rule 2 silently
+    disarmed the front-end. The library manufactured a failure out of a task it
+    had previously passed.
+
+    A wrapper is trivial when its body is a single call whose arguments are all
+    plain names or literals. Real helpers compute something with the result.
+    """
+    for node in ast.parse(source).body:
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if node.name != name:
+            continue
+
+        body = node.body
+        if (body and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            body = body[1:]                       # drop the docstring
+        if len(body) != 1:
+            return False
+
+        stmt = body[0]
+        call = (stmt.value if isinstance(stmt, ast.Expr)
+                else stmt.value if isinstance(stmt, ast.Return) else None)
+        if not isinstance(call, ast.Call):
+            return False
+        return all(isinstance(a, (ast.Name, ast.Constant)) for a in call.args) and \
+            all(isinstance(k.value, (ast.Name, ast.Constant)) for k in call.keywords)
+    return False
+
+
 def defined_functions(source: str) -> list[str]:
     tree = ast.parse(source)
     return [n.name for n in tree.body
