@@ -53,12 +53,22 @@ class TaskResult:
 
 class CoderAgent:
     def __init__(self, backend, max_steps: int = 6, temperature: float = 0.0,
-                 timeout_s: float = 25.0, memory=None) -> None:
+                 timeout_s: float = 25.0, memory=None,
+                 retry_temperature: float = 0.7) -> None:
         self.backend = backend
         self.max_steps = max_steps
         self.temperature = temperature
         self.timeout_s = timeout_s
         self.memory = memory
+        # Retries are sampled, the first attempt is not.
+        #
+        # Under greedy decoding a retry is a near-fixed point: the context grows
+        # by one observation and the model regenerates essentially the same
+        # code. Observed on the dev probe -- a model wrote a failing attempt and
+        # then reproduced it byte-identically for four more, burning its whole
+        # budget without exploring anything. The `seed` argument cannot help,
+        # because it has no effect when do_sample is False.
+        self.retry_temperature = retry_temperature
 
     def solve(self, task) -> TaskResult:
         started = time.time()
@@ -77,8 +87,10 @@ class CoderAgent:
             messages = prompts.build_messages(
                 task, result.turns, self.max_steps, memory_block
             )
+            temperature = self.temperature if step == 0 else max(
+                self.temperature, self.retry_temperature)
             completion = self.backend.generate(
-                messages, temperature=self.temperature, seed=step
+                messages, temperature=temperature, seed=step
             )
             result.llm_calls += 1
             result.prompt_tokens += completion.prompt_tokens

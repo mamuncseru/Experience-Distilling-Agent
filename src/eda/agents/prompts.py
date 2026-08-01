@@ -31,9 +31,17 @@ import anything else. Anything you print goes to stdout and is returned to you,
 so printing intermediate values is a good way to test a hypothesis about the
 instrument. Reply with a single ```python code block and nothing else.
 
+`solve` must ALWAYS return a float, even when a check inside it fails. If you
+want to validate your procedure -- against the channel 0 calibration tone, for
+example -- print what you measured and what you expected, then carry on and
+return your best estimate anyway. Do not raise. An attempt that raises is
+scored as a failure and tells you nothing about your answer, whereas the
+printed numbers tell you exactly how far off your procedure is.
+
 You have {max_steps} attempts. An attempt is scored only on the value `solve`
 returns; you are told whether it was correct, but never what the correct value
-was.
+was. Repeating an attempt that already failed will fail again -- change
+something.
 """
 
 

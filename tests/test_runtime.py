@@ -210,3 +210,49 @@ def test_dsp_spec_says_the_definitions_are_not_functions():
     from eda.envs.graders import DSP_SPEC
 
     assert "NOT" in DSP_SPEC and "NameError" in DSP_SPEC
+
+
+# ------------------------------------------- retries must not be a fixed point
+
+def test_first_attempt_is_greedy_and_retries_are_sampled(task):
+    """Under greedy decoding a retry regenerates essentially the same code.
+    Observed on the dev probe: a model reproduced a failing attempt
+    byte-identically for four more steps, burning its budget exploring nothing.
+    The seed argument cannot fix it -- it has no effect when do_sample is False."""
+    seen = []
+
+    class Recorder:
+        name = "recorder"
+
+        def generate(self, messages, max_new_tokens=900, temperature=0.0, seed=None):
+            seen.append(temperature)
+            from eda.backends.base import Completion
+            return Completion("```python\ndef solve(rig):\n    return 0.1\n```", 1, 1)
+
+    CoderAgent(Recorder(), max_steps=4, temperature=0.0,
+               retry_temperature=0.7).solve(task)
+    assert seen[0] == 0.0, "the first attempt should be deterministic"
+    assert all(t == 0.7 for t in seen[1:]), "retries should be sampled"
+
+
+def test_explicit_temperature_is_never_lowered_by_the_retry_schedule(task):
+    seen = []
+
+    class Recorder:
+        name = "recorder"
+
+        def generate(self, messages, max_new_tokens=900, temperature=0.0, seed=None):
+            seen.append(temperature)
+            from eda.backends.base import Completion
+            return Completion("```python\ndef solve(rig):\n    return 0.1\n```", 1, 1)
+
+    CoderAgent(Recorder(), max_steps=3, temperature=0.9,
+               retry_temperature=0.7).solve(task)
+    assert seen == [0.9, 0.9, 0.9]
+
+
+def test_contract_forbids_raising_and_demands_a_returned_value():
+    from eda.agents import prompts
+    contract = prompts.CONTRACT.format(max_steps=6)
+    assert "Do not raise" in contract
+    assert "ALWAYS return a float" in contract
