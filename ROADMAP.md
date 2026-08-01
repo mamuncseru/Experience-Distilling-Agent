@@ -147,11 +147,26 @@ That function encodes four discovered rules. Storing it once and reusing it with
 Tiers exist so the benchmark can show where a library *doesn't* pay, which is as
 much a result as where it does.
 
-| Tier | Composition depth | Hidden rules active | Expectation |
-| --- | --- | --- | --- |
-| `easy` | 1 skill | 1–2 | Library should **not** help much. A win here is measuring something other than reuse |
-| `medium` | 2–3 skills | 1–4 | Library should help via reuse with new arguments |
-| `hard` | 3–5 skills, novel combinations | all 5 | Library should help most; `no-memory` should keep re-paying discovery cost |
+Each rung adds **exactly one** silent rule. That is not cosmetic: with `easy →
+medium` activating rules 4 and 3 together, the measured no-memory floor was 0%
+on both medium and hard, which is unusable (see "The cold-start problem").
+
+| Tier | Rules active | New silent rule | Lengths | Expectation |
+| --- | --- | --- | --- | --- |
+| `easy` | 1, 2 | — (counts *are* µV) | 64–128 | Library should **not** help. A win here measures something other than rule discovery |
+| `units` | 1, 2, **4** | counts → µV | 128–256 | The bootstrap rung. Discoverable from the calibration tone alone, so the library has something correct to learn early |
+| `medium` | 1, 2, **3**, 4 | PGA staleness | 128–512 | The `units` read procedure is one `settle()` short — adapt-and-compose rather than rediscover |
+| `hard` | 1, 2, 3, 4, **5** | thermal drift | 512–1024 | Library should help most; `no-memory` keeps re-paying full discovery cost |
+
+Verified by execution across all 144 tasks — each rule is fatal exactly where
+it is active, and free everywhere below:
+
+| Reader | easy | units | medium | hard |
+| --- | --- | --- | --- | --- |
+| correct | 100% | 100% | 100% | 100% |
+| skips rule 4 | 100% | **0%** | 0% | 0% |
+| skips rule 3 | 100% | 100% | **0%** | 0% |
+| skips rule 5 | 100% | 100% | 100% | **0%** |
 
 ## The arms
 
