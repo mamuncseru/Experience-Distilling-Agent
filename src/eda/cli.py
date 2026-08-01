@@ -103,6 +103,8 @@ def cmd_run(args) -> int:
         max_steps=args.max_steps, timeout_s=args.timeout, k=args.k,
         budget_tokens=args.budget_tokens, retriever_kind=args.retriever,
         stream_limit=args.stream_limit, probe_limit=args.probe_limit,
+        checkpoints=(tuple(int(x) for x in args.checkpoints.split(','))
+                     if args.checkpoints else experiment.DEFAULT_CHECKPOINTS),
     )
 
     print("\ncurve (frozen probe at each checkpoint):")
@@ -133,6 +135,8 @@ def main(argv=None) -> int:
     rn.add_argument("--retriever", default="embedding", choices=("embedding", "lexical"))
     rn.add_argument("--stream-limit", type=int, default=0)
     rn.add_argument("--probe-limit", type=int, default=0)
+    rn.add_argument("--checkpoints", default="",
+                    help="comma-separated task counts, e.g. 0,10,20,30,40,50")
     rn.add_argument("--out", default="")
     rn.set_defaults(func=cmd_run)
 
