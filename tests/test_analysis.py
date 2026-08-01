@@ -197,3 +197,9 @@ def test_retrieval_report_separates_retrieval_from_reasoning(tmp_path):
     assert out["n_with_retrieval"] == 2
     assert out["solved_with_retrieval"] == 1
     assert out["solved_without_retrieval"] == 1
+
+
+def test_discover_runs_on_a_missing_directory_is_empty(tmp_path):
+    """The report CLI is routinely pointed at a runs directory that does not
+    exist yet; it must say so rather than raise."""
+    assert A.discover_runs(tmp_path / "nope") == []

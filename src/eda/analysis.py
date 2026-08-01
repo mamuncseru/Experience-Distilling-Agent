@@ -43,6 +43,8 @@ def probe_outcomes(run_dir: str | Path, after_tasks: int) -> dict[str, dict]:
 
 def discover_runs(root: str | Path) -> list[dict]:
     root = Path(root)
+    if not root.is_dir():
+        return []
     runs = []
     for d in sorted(root.iterdir()):
         if (d / "summary.json").exists() and (d / "curve.json").exists():

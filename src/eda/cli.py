@@ -119,6 +119,15 @@ def cmd_run(args) -> int:
     return 0
 
 
+def cmd_report(args) -> int:
+    from . import report
+
+    payload = report.write(args.runs, args.out, final_checkpoint=args.checkpoint)
+    print(report.to_markdown(payload))
+    print(f"\nwritten to {args.out}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="eda")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -150,6 +159,12 @@ def main(argv=None) -> int:
     pr.add_argument("--limit", type=int, default=0)
     pr.add_argument("--out", default="")
     pr.set_defaults(func=cmd_probe)
+
+    rp = sub.add_parser("report", help="build the report from finished runs")
+    rp.add_argument("--runs", default="runs/exp")
+    rp.add_argument("--out", default="runs/report")
+    rp.add_argument("--checkpoint", type=int, default=50)
+    rp.set_defaults(func=cmd_report)
 
     ls = sub.add_parser("tasks", help="list a split")
     ls.add_argument("--split", default="stream", choices=sorted(T.SPLIT_LAYOUT))
