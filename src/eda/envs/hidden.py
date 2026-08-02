@@ -11,7 +11,8 @@ The five hidden rules, and the job each one does:
   3. After a gain change the PGA has not slewed, so samples
      keep arriving at the *previous* gain until `settle()`.   (SILENT)
   4. `sample()` returns raw ADC counts, not microvolts:
-     uv = counts * cal_const(ch) / gain.                      (silent)
+     uv = counts * cal_const(ch) / gain.        (silent, but DOCUMENTED --
+                                                 see API_DOC and the note below)
   5. Sampling self-heats the front-end and the calibration
      constant is temperature-dependent, so `cal_const()` must
      be read *after* the acquisition it describes.            (silent, intermittent)
@@ -23,6 +24,21 @@ experiment measures.
 
 Rules can be individually disabled to build the difficulty tiers, so the
 benchmark can also show where a skill library *does not* pay.
+
+**Rule 4 is documented in the manual, deliberately.** The rig's behaviour is
+unchanged -- `sample` still returns counts and the conversion is still fatal to
+get wrong -- but `API_DOC` now states it, because a real instrument manual
+states its units. It was made explicit after the measurement below, and the
+criterion was fixed in advance: the no-memory floor must be non-zero on at
+least one tier above `easy`, with the ceiling still well clear of it.
+
+The measurement that forced it: with rule 4 undocumented, no-memory
+Qwen2.5-Coder-7B scored 0% on units, medium and hard at a 10-attempt budget,
+while the `oracle-skills` ceiling scored 100/91/73% on the same tasks. A 72.5
+point gap was available and the agent could not take the first step toward it,
+so the library could never begin to grow. Rules 3 and 5 -- settling and thermal
+drift -- remain undocumented, because those are behaviours a manual genuinely
+would not mention, and they are what this project measures.
 """
 
 from __future__ import annotations

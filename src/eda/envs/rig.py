@@ -89,11 +89,20 @@ object `rig`. Its API:
     rig.settle()              Block until the analog front-end reports settled.
     rig.set_gain(ch, g)       Set the programmable-gain amplifier for channel
                               ch. g must be one of 1, 2, 4, 8, 16, 32.
-    rig.sample(ch, n)         Return n consecutive samples from channel ch.
-                              Acquisition is triggered and always begins at t=0.
+    rig.sample(ch, n)         Return n consecutive samples from channel ch, as
+                              raw signed ADC counts. Acquisition is triggered
+                              and always begins at t=0.
     rig.cal_const(ch)         Return the calibration constant for channel ch,
                               in uV per count.
     rig.status()              Return a dict of front-end status flags.
+
+UNITS. `sample` returns ADC counts, not microvolts. To convert:
+
+    microvolts = counts * rig.cal_const(ch) / gain
+
+where `gain` is the programmable-gain amplifier setting in force for that
+channel. Getting this wrong is silent: the numbers look entirely reasonable and
+are off by a constant factor.
 
 Exceptions `RigError` and `NotArmedError` are in scope. `numpy` is available
 as `np`. The instrument is deterministic: the same commands in the same order

@@ -352,8 +352,50 @@ anyway. This is a reasoning failure, not a harness or budget failure, and it did
 not improve when the budget was raised from 6 attempts to 10.
 
 **Conclusion: Qwen2.5-Coder-7B cannot bootstrap a skill library in this
-environment.** That is reported as the finding rather than engineered around.
-The `oracle-skills` ceiling arm is what makes it interpretable — see below.
+environment.** The `oracle-skills` ceiling arm is what makes that
+interpretable.
+
+### The ceiling: the premise holds, decisively
+
+Same `dev` tasks, same 10-attempt budget, the only difference being a
+hand-written correct library available from task 0:
+
+| tier | `no-memory` | `oracle-skills` | Δ |
+| --- | --- | --- | --- |
+| `easy` | 83.3% | 66.7% | **−16.7%** |
+| `units` | 0.0% | **100.0%** | +100.0% |
+| `medium` | 0.0% | **90.9%** | +90.9% |
+| `hard` | 0.0% | **72.7%** | +72.7% |
+| **overall** | **12.5%** | **85.0%** | **+72.5%** |
+
+Tokens per task fell from 28,207 to 4,709 — a **6× cost reduction** alongside
+the accuracy gain, which is the steps-to-completion claim in its strongest form.
+
+Three things follow:
+
+1. **Skills pay enormously here.** The environment is sound and discriminative,
+   and the shortfall in the learned arm is attributable to the abstraction and
+   bootstrap step, not to the premise. This is exactly the distinction the
+   ceiling arm exists to make, and it is invisible in a flat learned curve.
+2. **A perfect library still causes negative transfer.** `easy` drops 16.7
+   points and takes 1.75 steps instead of 1.0. Retrieval hurts tasks below the
+   library's complexity even when every skill in it is correct — which is what
+   the `easy` control was built to detect.
+3. **Rule 5 still bites with correct skills in hand.** `hard` tops out at 72.7%.
+
+### Making rule 4 documented
+
+Given the ceiling, the bottleneck was one specific thing: the agent could not
+solve a single `units` task unaided, so the library could never start. Rather
+than change the rig a fourth time, the **manual** changed: `API_DOC` now states
+the counts→microvolts conversion. The hardware is untouched, rule 4 is still
+fatal to get wrong, and rules 3 and 5 remain undocumented — those are behaviours
+a real manual genuinely would not mention, and they are what this project
+measures.
+
+The criterion was fixed before the change, so this is calibration rather than
+tuning to taste: **the floor must be non-zero on at least one tier above `easy`,
+with the ceiling still well clear of it.**
 
 ## The medium tier was free, and the numbers said otherwise
 
