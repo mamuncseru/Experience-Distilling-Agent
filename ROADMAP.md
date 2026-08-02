@@ -310,12 +310,78 @@ Neither change makes the environment easier. The first stops the agent
 destroying its own evidence; the second stops the budget being spent
 re-deriving an identical answer.
 
-If the floor remains at 0% on medium after these fixes, the remaining lever is
-the **tier ladder**. `easy` → `medium` currently activates two silent rules at
-once (4, then 3). Inserting a tier that adds rule 4 alone would let each rule be
-discovered singly, which is both more learnable and more informative — it would
-show *which* rule the library helps with. That change is specified but not made,
-because it should be driven by the measurement rather than by anticipation.
+Three further changes followed, each forced by a measurement and each
+documented at its definition site:
+
+3. **The `units` tier**, adding rule 4 alone, so the ladder introduces one
+   silent rule per rung instead of two at once.
+4. **Rule 2 confined to `hard`.** It was nominally active everywhere but never
+   *fired* below `units` (easy tasks are gain-1 and never call `set_gain`), so
+   `units` got rules 2 and 4 simultaneously — the exact failure it existed to
+   prevent. Measured: units 0/12, with the model disarmed by rule 2 and never
+   reaching the units question.
+5. **A step budget of 10 rather than 6.** The floor needed ~5 attempts just to
+   run the calibration-tone diagnostic. A budget below the discovery cost puts
+   the floor at 0 and leaves nothing for a library to improve on. All arms share
+   the budget, so it does not tilt the comparison.
+
+### The measured floor
+
+None of it moved the floor. `no-memory` Qwen2.5-Coder-7B on `dev`, clean
+benchmark, 10 attempts:
+
+| tier | success |
+| --- | --- |
+| `easy` | 83.3% |
+| `units` | **0%** |
+| `medium` | **0%** |
+| `hard` | **0%** |
+
+The agent reaches the correct diagnostic and does not act on it. From a live
+trajectory at step 5 of 6:
+
+```
+Calibration tone RMS (expected): 100.0 uV
+Calibration tone RMS (measured): 250.04865151605998 uV
+Warning: Calibration tone RMS mismatch
+```
+
+2.5 is exactly gain/cal. The information needed to solve the task is on screen,
+printed by the agent's own code, and it proceeds with the wrong computation
+anyway. This is a reasoning failure, not a harness or budget failure, and it did
+not improve when the budget was raised from 6 attempts to 10.
+
+**Conclusion: Qwen2.5-Coder-7B cannot bootstrap a skill library in this
+environment.** That is reported as the finding rather than engineered around.
+The `oracle-skills` ceiling arm is what makes it interpretable — see below.
+
+## The medium tier was free, and the numbers said otherwise
+
+Worth recording separately, because it is the most dangerous class of bug this
+project can have: one that *raises the reported score*.
+
+A live trajectory passed a medium task with two errors that cancelled exactly:
+
+```python
+rig.arm(); rig.settle()
+rig.set_gain(3, 32)                   # unsettled: data still at the power-up gain
+x = rig.sample(3, 128)
+x_uv = [c * cal_const for c in x]     # never divides by gain
+```
+
+Skipping rule 3 meant the data arrived at the power-up gain of 1; skipping the
+`/gain` of rule 4 then made `counts * cal / 1` the right answer. The agent had
+understood neither rule and scored a pass. Measured across the suite, that
+doubly-wrong reader passed **100% of medium tasks** — the tier tested nothing,
+and two rounds of reported medium success (9.1%, then 18.2%) were entirely this
+artefact.
+
+The generator's discriminativeness filter tested each rule-skipping reader
+*individually*. That is not enough: a task can be discriminative against every
+single-rule error and still be free to an agent making two that cancel. The rig
+now powers up at an arbitrary per-channel gain chosen to differ from the one the
+task requests, and `COMPENSATING_READERS` is checked by the generator and
+asserted over every split.
 
 ## Known limitations
 
