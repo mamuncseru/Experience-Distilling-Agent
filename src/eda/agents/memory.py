@@ -116,22 +116,28 @@ class SkillMemory:
     def __init__(self, store, retriever: Retriever, backend, k: int = 4,
                  frozen: bool = False, timeout_s: float = 25.0,
                  min_score: float = 0.0, policy=None,
-                 min_steps_to_distil: int = 2) -> None:
+                 min_steps_to_distil: int = 1) -> None:
         from ..library.curate import CurationPolicy
 
-        # Distil from struggle, not from what the model already knew.
+        # Distil only from tasks that could have taught something.
         #
-        # A task solved on the first attempt taught the agent nothing -- there
-        # was no discovery to capture -- and asking for a refactor of it yields
-        # restatements of the API. That is exactly how the smoke run poisoned
-        # its library: both its successes were first-attempt easy tasks, the
-        # abstraction produced six pass-through wrappers, and frozen-probe
-        # success fell from 83% to 0%.
+        # An earlier version keyed this on attempt count -- "distil from
+        # struggle" -- after a run whose two successes were first-attempt easy
+        # tasks, produced six pass-through wrappers, and drove frozen-probe
+        # success from 83% to 0%. That rule was over-fitted to the symptom. The
+        # precise cause of that poisoning was the wrappers, which
+        # `is_trivial_wrapper` now rejects directly.
         #
-        # This also self-limits correctly later: once the library is good
-        # enough that a task lands in one attempt, there is by construction
-        # nothing new to learn from it.
+        # Keyed on attempts, the rule then blocked the case the library most
+        # needs: a `units` task solved on the first attempt whose solution
+        # *contains* the calibrated-read procedure. Measured -- six stream tasks
+        # solved, one abstraction call, library empty.
+        #
+        # The real criterion is whether the task had anything to teach. A tier
+        # with no silent rule active cannot have taught the agent about the
+        # instrument, by construction: that is what makes `easy` the control.
         self.min_steps_to_distil = min_steps_to_distil
+        self.silent_rules = frozenset({3, 4, 5})
 
         self.store = store
         self.retriever = retriever
@@ -188,9 +194,17 @@ class SkillMemory:
         if self.frozen:
             return
         self._record_usage(offered, result)
-        if (result.solved and result.turns
-                and result.steps >= self.min_steps_to_distil):
+        if self._worth_distilling(task, result):
             self._distil(task, result)
+
+    def _worth_distilling(self, task, result) -> bool:
+        if not (result.solved and result.turns):
+            return False
+        if result.steps < self.min_steps_to_distil:
+            return False
+        # Nothing solved on a tier with no silent rule active can encode
+        # knowledge about the instrument -- only a restatement of its manual.
+        return bool(getattr(task, "rules", frozenset()) & self.silent_rules)
 
     def _record_usage(self, offered, result) -> None:
         if not offered or not result.turns:

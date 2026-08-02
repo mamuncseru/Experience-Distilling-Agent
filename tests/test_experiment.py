@@ -170,10 +170,11 @@ def test_unknown_arm_is_rejected(tmp_path):
 
 # ------------------------------------------- distil from struggle, not recall
 
-def test_a_first_attempt_success_is_not_distilled(easy_task, tmp_path):
-    """Both of the smoke run's successes were first-attempt easy tasks. The
-    abstraction of them produced six pass-through wrappers and frozen-probe
-    success fell from 83% to 0%. A task solved first try taught nothing."""
+def test_an_easy_tier_success_is_not_distilled(easy_task, tmp_path):
+    """The easy tier has no silent rule active, so nothing solved there can
+    encode knowledge about the instrument -- only a restatement of its manual.
+    That is what poisoned an earlier run: two first-attempt easy successes
+    produced six pass-through wrappers and frozen-probe success fell 83% -> 0%."""
     store = SkillStore(tmp_path / "lib")
     memory = SkillMemory(store, LexicalRetriever(), solving_backend(easy_task))
     result = TaskResult(task_id=easy_task.task_id, family=easy_task.family,
@@ -185,14 +186,17 @@ def test_a_first_attempt_success_is_not_distilled(easy_task, tmp_path):
     assert len(store) == 0
 
 
-def test_a_hard_won_success_is_distilled(easy_task, tmp_path):
+def test_a_first_attempt_units_success_IS_distilled(tmp_path):
+    """The case an attempt-count rule wrongly blocked. A units task solved on
+    the first try contains the calibrated-read procedure -- exactly what the
+    library needs to bootstrap. Measured under the old rule: six stream tasks
+    solved, one abstraction call, library empty."""
+    units = [t for t in T.generate("dev") if t.tier == "units"][0]
     store = SkillStore(tmp_path / "lib")
-    memory = SkillMemory(store, LexicalRetriever(), solving_backend(easy_task))
-    turns = [Turn(i, "def solve(rig):\n    return 1.0", "", i == 2, 0, 0.0)
-             for i in range(3)]
-    result = TaskResult(task_id=easy_task.task_id, family=easy_task.family,
-                        tier=easy_task.tier, split="dev", solved=True, steps=3,
-                        turns=turns)
+    memory = SkillMemory(store, LexicalRetriever(), solving_backend(units))
+    result = TaskResult(task_id=units.task_id, family=units.family,
+                        tier=units.tier, split="dev", solved=True, steps=1,
+                        turns=[Turn(0, "def solve(rig):\n    return 1.0", "", True, 0, 0.0)])
 
-    memory.observe(easy_task, result)
+    memory.observe(units, result)
     assert memory.abstraction_calls == 1
