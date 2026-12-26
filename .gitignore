@@ -11,3 +11,6 @@ runs/*/
 *.log
 bench/*.log
 adapters/
+
+# MkDocs output
+site/

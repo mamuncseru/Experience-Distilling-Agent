@@ -1,0 +1,241 @@
+{% extends "main.html" %}
+
+{% block content %}
+<style>
+  /* Landing page only: let the sections run edge to edge. */
+  .md-content__inner { margin: 0 !important; padding: 0 !important; max-width: 100% !important; }
+  .md-content__inner::before { display: none; }
+  .md-main__inner.md-grid { margin-top: 0 !important; max-width: 100% !important; }
+  .md-content { max-width: 100% !important; }
+</style>
+
+{# ══════════════════════════════════════════════════════════════
+   HERO
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-hero">
+  <div class="ag-hero__inner">
+    <div>
+      <span class="ag-badge">Research benchmark</span>
+      <span class="ag-badge ag-badge--wip">Work in progress</span>
+      <h1>A skill library that grows,<br><em>measured honestly.</em></h1>
+      <p class="ag-hero__sub">
+        An agent turns its own successful solutions into named, parameterized,
+        verified Python skills, stores them on disk, and calls them on later
+        tasks. The curve is read off a frozen probe set, not the task stream,
+        and the skills are compared against raw recall of past solutions at the
+        same token budget.
+      </p>
+      <div class="ag-hero__actions">
+        <a href="getting-started/" class="ag-btn ag-btn--primary">Get started →</a>
+        <a href="results/" class="ag-btn ag-btn--outline">See the results</a>
+      </div>
+    </div>
+    <div class="ag-hero__code">
+      <div class="ag-window">
+        <div class="ag-window__bar">
+          <span class="ag-window__dot"></span><span class="ag-window__dot"></span><span class="ag-window__dot"></span>
+          <span class="ag-window__title">the ceiling · dev split · 10 attempts</span>
+        </div>
+<pre><span class="cm"># Qwen2.5-Coder-7B, same tasks, same budget.</span>
+<span class="cm"># only difference: a correct library at task 0</span>
+<span class="kw">tier      no-memory   oracle-skills      Δ</span>
+<span class="lo">easy          83.3%       <span class="bad">66.7%</span>     −16.7</span>units          0.0%      <span class="ok">100.0%</span>    +100.0
+medium         0.0%       <span class="ok">90.9%</span>     +90.9
+hard           0.0%       <span class="ok">72.7%</span>     +72.7
+<span class="hl">overall       12.5%       <span class="ok">85.0%</span>     +72.5</span>
+<span class="cm"># tokens / task: 28,207 → 4,709</span>
+<span class="cm"># skills pay here. can the agent</span>
+<span class="cm"># learn them from its own successes?</span></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   THE QUESTION
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">The question</div>
+    <h2>Does abstraction buy anything over raw recall?</h2>
+    <div class="ag-question">
+      At the same token budget, do distilled skills beat retrieved past
+      solutions, and is a rising curve evidence of a better library, or just of
+      an easier task order?
+    </div>
+    <p class="ag-section__desc">
+      Carrying something forward helps; retrieving any relevant past text into
+      the context helps. Almost every published skill-library result is a
+      rising curve over a sequential task stream, and that curve alone confounds
+      library growth with task order, context length and memorization. This
+      project separates them: a <strong>frozen probe set</strong> measured at
+      fixed checkpoints, a <strong>recall</strong> control at the skill agent's
+      token budget, a <strong>variant-instrument</strong> admission test, and a
+      hand-written <strong>oracle library</strong> as the ceiling.
+    </p>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   DESIGN PRINCIPLES
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section ag-section--alt">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Design principles</div>
+    <h2>Four contracts, enforced in code</h2>
+    <p class="ag-section__desc">
+      A skill-library result is only as honest as its isolation, its accounting
+      and its measurement protocol. Each of these is implemented in
+      <code>src/eda</code> and covered by the test suite.
+    </p>
+    <div class="ag-grid">
+      <div class="ag-card">
+        <div class="ag-card__icon">🧊</div>
+        <h3>Frozen probe</h3>
+        <p>The curve is measured on the same held-out probe tasks at every
+          checkpoint, with the library read-only and snapshotted. Probe compute
+          is billed separately so measuring a method never makes it look more
+          expensive.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-card__icon">⚖️</div>
+        <h3>Matched budget</h3>
+        <p>The <code>recall</code> arm retrieves raw past solutions under a token
+          budget instead of skills. A gap between <code>skills</code> and
+          <code>recall</code> is attributable to abstraction, not to more text
+          in the prompt.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-card__icon">✅</div>
+        <h3>Verification</h3>
+        <p>A candidate skill must parse, run in the sandbox, reproduce its origin
+          task's answer, and reproduce the answer on a <em>different</em>
+          instrument. The last gate rejects memorized constants.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-card__icon">🔒</div>
+        <h3>Isolation</h3>
+        <p>Agent code runs in a subprocess with no project modules importable.
+          The instrument's hidden state machine, signal model and true answer
+          live in the parent process and are reached only through a pipe.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   FINDINGS
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">What the numbers say</div>
+    <h2>Skills pay decisively here. Learning them is the hard part</h2>
+    <p class="ag-section__desc">
+      Qwen2.5-Coder-7B on the 40-task <code>dev</code> split. The full Phase 5
+      experiment is still running; see the <a href="results/">results page</a>
+      for every table, including a preliminary first ordering.
+    </p>
+    <div class="ag-grid">
+      <div class="ag-card">
+        <div class="ag-stat">+72.5 <small>pts</small></div>
+        <h3>The ceiling</h3>
+        <p>A hand-written correct library, available from task 0, lifts overall
+          success from 12.5% to 85.0% at the same 10-attempt budget.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-stat">6×</div>
+        <h3>Fewer tokens per task</h3>
+        <p>28,207 tokens per task without memory, 4,709 with the oracle library.
+          The accuracy gain comes with a cost reduction, not on top of a cost
+          increase.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-stat">0%</div>
+        <h3>The unaided floor</h3>
+        <p>Without memory the model solved no <code>units</code>,
+          <code>medium</code> or <code>hard</code> task. It printed the right
+          diagnostic and did not act on it: a reasoning failure, not a budget
+          one.</p>
+      </div>
+      <div class="ag-card">
+        <div class="ag-stat">−16.7 <small>pts</small></div>
+        <h3>Negative transfer</h3>
+        <p>Even a perfect library hurts the <code>easy</code> control tier
+          (83.3% → 66.7%, 1.75 steps instead of 1.0). Retrieval costs something
+          on tasks below the library's complexity.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   TUTORIALS
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section ag-section--alt">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Learn by doing</div>
+    <h2>Tutorials</h2>
+    <p class="ag-section__desc">All four run on a laptop CPU in seconds. No GPU, no model download.</p>
+    <div class="ag-grid">
+      <a href="tutorials/meet-the-rig/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 01</div><h3>Meet the rig</h3></div>
+        <div class="ag-tut__body">
+          <p>Drive the simulated instrument directly, trip a hidden rule, and see
+            a plausible wrong answer next to the right one.</p>
+          <div class="ag-tags"><span class="ag-tag">Environment</span><span class="ag-tag">CPU</span><span class="ag-tag">10 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+      <a href="tutorials/tasks-and-tiers/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 02</div><h3>Tasks, tiers and the discriminative check</h3></div>
+        <div class="ag-tut__body">
+          <p>Generate the four splits and prove, by execution, that every silent
+            rule is fatal exactly where it is active.</p>
+          <div class="ag-tags"><span class="ag-tag">Benchmark</span><span class="ag-tag">CPU</span><span class="ag-tag">10 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+      <a href="tutorials/anatomy-of-a-skill/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 03</div><h3>Anatomy of a skill</h3></div>
+        <div class="ag-tut__body">
+          <p>Build skills by hand, watch the variant gate reject a memorized
+            constant, and measure reuse, composition and duplicates.</p>
+          <div class="ag-tags"><span class="ag-tag">Library</span><span class="ag-tag">CPU</span><span class="ag-tag">15 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+      <a href="tutorials/experiment-cell/" class="ag-tut">
+        <div class="ag-tut__head"><div class="ag-tut__num">Tutorial 04</div><h3>Run an experiment cell offline</h3></div>
+        <div class="ag-tut__body">
+          <p>Run arms through the frozen-probe runner with the reference backend,
+            then build the report and read its findings.</p>
+          <div class="ag-tags"><span class="ag-tag">Experiment</span><span class="ag-tag">CPU</span><span class="ag-tag">15 min</span></div>
+          <span class="ag-tut__link">Read tutorial →</span>
+        </div>
+      </a>
+    </div>
+  </div>
+</section>
+
+{# ══════════════════════════════════════════════════════════════
+   QUICK START
+══════════════════════════════════════════════════════════════ #}
+<section class="ag-section">
+  <div class="ag-section__inner">
+    <div class="ag-section__label">Quick start</div>
+    <h2>From clone to a verified harness in two minutes</h2>
+    <p class="ag-section__desc">The environment, sandbox, library and test suite need no GPU and no model download.</p>
+    <div class="ag-steps">
+      <div class="ag-step"><div class="ag-step__num">01</div><h4>Clone</h4>
+        <p><code>git clone https://github.com/mamuncseru/Experience-Distilling-Agent</code></p></div>
+      <div class="ag-step"><div class="ag-step__num">02</div><h4>Install</h4>
+        <p><code>pip install numpy pytest</code> for the CPU path, or <code>requirements.txt</code> for everything</p></div>
+      <div class="ag-step"><div class="ag-step__num">03</div><h4>Verify</h4>
+        <p><code>pytest</code>, 199 tests covering the rig, tasks, sandbox, library and analysis</p></div>
+      <div class="ag-step"><div class="ag-step__num">04</div><h4>Check the harness</h4>
+        <p><code>python -m eda.cli probe --backend reference --split dev</code> must score 100%</p></div>
+    </div>
+    <a href="getting-started/" class="ag-btn ag-btn--primary">Read the full guide →</a>
+  </div>
+</section>
+{% endblock %}

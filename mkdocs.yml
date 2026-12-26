@@ -1,0 +1,97 @@
+site_name: Experience-Distilling Agent
+site_description: >-
+  An agent that distils its own successful solutions into named, verified,
+  parameterized skills, measured on a frozen probe set against raw recall at a
+  matched token budget and a hand-written ceiling library.
+site_url: https://mamuncseru.github.io/Experience-Distilling-Agent/
+repo_url: https://github.com/mamuncseru/Experience-Distilling-Agent
+repo_name: mamuncseru/Experience-Distilling-Agent
+edit_uri: ""
+copyright: Research project · work in progress
+
+theme:
+  name: material
+  custom_dir: overrides
+  palette:
+    - scheme: default
+      primary: deep orange
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: deep orange
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  icon:
+    repo: fontawesome/brands/github
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - tables
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.arithmatex:
+      generic: true
+  - toc:
+      permalink: true
+
+plugins:
+  - search
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/mamuncseru/Experience-Distilling-Agent
+  generator: false
+
+nav:
+  - Home: index.md
+  - Getting Started: getting-started.md
+  - End-to-End Guide: end-to-end.md
+  - Tutorials:
+      - Overview: tutorials/index.md
+      - "01 · Meet the rig": tutorials/meet-the-rig.md
+      - "02 · Tasks, tiers and the discriminative check": tutorials/tasks-and-tiers.md
+      - "03 · Anatomy of a skill": tutorials/anatomy-of-a-skill.md
+      - "04 · Run an experiment cell offline": tutorials/experiment-cell.md
+  - Concepts: concepts.md
+  - Guides:
+      - Adding a memory strategy: guides/new-memory.md
+      - Running with a real model: guides/real-model.md
+      - Running on a GPU cluster: guides/cluster.md
+  - Results: results.md
+  - Roadmap: roadmap.md
+  - Source ↗: https://github.com/mamuncseru/Experience-Distilling-Agent
